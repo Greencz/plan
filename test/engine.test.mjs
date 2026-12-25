@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { solve, T, local, toMs, minsOn, windows, nextUp, verdict, needs, checkPlan, decode, travel, snapshot, variants } from '../web/engine.js';
+import { solve, T, local, toMs, minsOn, windows, nextUp, verdict, needs, checkPlan, decode, travel, snapshot, variants, legKey } from '../web/engine.js';
 import { encode, thin } from '../server/lines.mjs';
 import { example, tramEverywhere, at, MON, TUE, WED } from './help.mjs';
 
@@ -120,3 +120,10 @@ test('opening hours: a date beats the weekday, an empty list means closed', () =
   assert.deepEqual(windows(h, MON), []); assert.deepEqual(windows(h, '2027-03-08'), [[480, 705, 720]]); assert.deepEqual(windows({}, MON), [[0, 1439, 1439]]);
 });
 test('a snapshot does not change when nothing did', () => { const [p, L] = setup(); assert.deepEqual(snapshot(solve(p, {}, L)), snapshot(solve(p, {}, L))); });
+test('a long walk is not offered just because later trams are not loaded yet', () => {
+  const a = [16.6, 49.2], b = [16.64, 49.21], tram = dep => ({ dep, arr: dep + 18, legs: [{ m: 'tram', n: '1', f: 'A', t: 'B', dep, arr: dep + 18, sdep: dep, sarr: dep + 18, trip: 't' + dep, p: '' }] }), k = legKey(a, b, '2027-03-01'), walk = { dur: 47, p: '', dist: 3500 };
+  const go = (its, w, t) => travel(a, b, '2027-03-01', { t }, { [k]: { its, walk: w, at: 1 } });
+  assert.equal(go([tram(520), tram(530)], walk, 600).est, true, 'nothing known for ten o\'clock: ask first');
+  assert.equal(go([tram(520), tram(605)], walk, 600).legs[0].m, 'tram'); assert.equal(go([], walk, 600).legs[0].m, 'walk', 'no trams at all: walk');
+  assert.equal(go([tram(520)], { ...walk, dur: 15 }, 600).legs[0].m, 'walk', 'a short walk needs no tram');
+});

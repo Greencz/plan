@@ -93,7 +93,8 @@ export function travel(a, b, date, { t = null, by = null, lock = null, live = nu
   if (t != null) {
     best = null; bs = Infinity;
     for (const i of its) if (i.dep >= t - .01) { const s = i.arr + changes(i) * 3 + Math.max(0, walkMin(i) - 12) * .4; if (s < bs) { bs = s; best = i; } }
-    if (walk && walk.dur <= 60 && t + walk.dur + Math.max(0, walk.dur - 12) * .6 <= bs) return walked(t);
+    // a long walk is only an answer when the trams of that hour are known too
+    if (walk && walk.dur <= (best || !its.length ? 60 : 20) && t + walk.dur + Math.max(0, walk.dur - 12) * .6 <= bs) return walked(t);
     // the timetable we hold may simply not reach this far yet: then say so rather than wait for a tram an hour away
     if (best && best.dep - t <= 45) return { ...best, need };
   }
