@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rig, at, MON, TUE, WED } from './help.mjs';
 import { T, sigOf } from '../web/engine.js';
-import { dropTwins, merge, tidy, lineName, createTransit } from '../server/transit.mjs';
+import { dropTwins, merge, retime, tidy, lineName, createTransit } from '../server/transit.mjs';
 import { fetcher } from './mock-transit.mjs';
 
 const lines = r => r.alerts().filter(a => a.kind === 'change').flatMap(a => a.lines.map(l => l.t));
@@ -75,6 +75,21 @@ test('a missed change on the way gives another way from that stop', async () => 
   r.ctl.late = { [`${l.n}@${T(l.sdep - 60)}`]: 6 }; r.clock.t = at(MON, T(l.dep + 1)); e.at = 0; r.store.cache('example').rev++; await r.settle(2); void end;
   const leg = r.item('a').leg; assert.equal(leg.legs.find(x => x.m !== 'walk').sdep, l.sdep, 'still on the first tram'); assert.equal(leg.legs.some(x => x.trip === 'gone'), false, 'the lost bus is replaced');
 });
+test('already on the tram when the change is lost: same tram, then another way from its stop', async () => {
+  const r = rig(); await r.settle(); r.set(MON, '07:19'); await r.settle(1); const c = r.store.cache('example'), k = Object.keys(c.legs).find(k => k.endsWith(MON)), e = c.legs[k], it = e.its.find(i => i.legs[1].sdep === r.item('a').leg.legs[1].sdep), l = it.legs[1], end = it.legs.pop();
+  it.legs.push({ m: 'walk', f: '', t: '', dep: l.arr, arr: l.arr + 1, p: '' }, { m: 'bus', n: '99', f: 'Change', t: 'Door', h: 'x', s: 2, dep: l.arr + 2, arr: l.arr + 4, sdep: l.arr + 2, sarr: l.arr + 4, trip: 'gone', p: end.p }); it.arr = l.arr + 4; c.rev++; await r.settle(1);
+  assert.ok(r.item('a').leg.legs.some(x => x.trip === 'gone'), 'the plan uses the bus at first');
+  r.clock.t = at(MON, T(l.dep + 8)); r.ctl.late = { [`${l.n}@${T(l.sdep - 60)}`]: 6 }; e.at = 0; c.rev++; await r.settle(2);
+  const legs = r.item('a').leg.legs, ride = legs.find(x => x.m !== 'walk'); assert.equal(ride.trip, l.trip, 'still on that tram'); assert.equal(ride.arr, l.sarr + 6, 'six minutes late');
+  assert.equal(legs.some(x => x.trip === 'gone'), false, 'the lost bus is not shown'); assert.ok(legs.length > legs.indexOf(ride) + 1, 'and there is a way on'); for (let i = 1; i < legs.length; i++) assert.ok(legs[i].dep >= legs[i - 1].arr - 1, 'every part starts after the one before');
+});
+test('what is heard about one tram counts for every journey that uses it', () => {
+  const w = (dep, d) => ({ m: 'walk', dep, arr: dep + d }), v = (n, trip, dep, arr) => ({ m: 'tram', n, trip, sdep: dep, sarr: arr, dep, arr });
+  const direct = { dep: 96, arr: 123, legs: [w(96, 4), v('22', 'x', 100, 120), w(120, 3)] }, tight = { dep: 96, arr: 130, legs: [w(96, 4), v('22', 'x', 100, 110), w(110, 2), v('9', 'y', 113, 130)] }, other = { dep: 105, arr: 125, legs: [v('6', 'z', 105, 125)] };
+  const late = { ...v('22', 'x', 100, 120), dep: 105, arr: 125, rt: 1 }, out = retime([direct, tight, other], [late]);
+  assert.deepEqual(out.map(i => [i.dep, i.arr]), [[101, 128], [105, 125]], 'the direct one is late, the tight change is gone, the other line is untouched');
+  assert.deepEqual([direct.dep, direct.legs[1].dep], [96, 100], 'the old answer is not changed'); assert.equal(retime([tight], [{ ...late, rt: undefined }]).length, 1, 'planned times alone change nothing');
+});
 test('the daily limit holds, and a silent service leaves the old timetable standing', async () => {
   const r = rig({ cap: 2 }); await r.settle(4); assert.equal(r.calls(), 2); assert.match(r.core.live.err, /limit/);
   const q = rig(); await q.settle(); const dep = q.item('a').dep; q.ctl.down = true; q.set(MON, '07:00'); await q.settle(2); assert.equal(q.item('a').dep, dep); assert.match(q.core.live.err, /down/); assert.equal(lines(q).length, 0);
@@ -102,4 +117,13 @@ test('a real answer from the service is read correctly', () => {
 });
 test('every request says who is asking', async () => {
   let h; const t = createTransit({ tz: 'Europe/Prague', agent: 'plan-app/1.0', fetcher: async (u, o) => { h = o.headers; return { ok: true, json: async () => ({ itineraries: [] }) }; } }); await t.plan([16.6, 49.1], [16.7, 49.2], MON, { t: 500 }); assert.equal(h['User-Agent'], 'plan-app/1.0'); assert.equal(typeof fetcher, 'function');
+});
+test('news about one tram reaches every journey that uses it, and lost changes are dropped', () => {
+  const leg = (m, n, dep, arr, trip, more = {}) => ({ m, n, dep, arr, sdep: dep, sarr: arr, trip, ...more }), walk = (dep, arr) => ({ m: 'walk', dep, arr });
+  const tight = { dep: 440, arr: 468, legs: [walk(440, 444), leg('metro', 'A', 444, 459, 'a'), walk(459, 461), leg('bus', '99', 462, 468, 'b')] };
+  const roomy = { dep: 440, arr: 486, legs: [walk(440, 444), leg('metro', 'A', 444, 459, 'a'), walk(459, 461), leg('bus', '99', 480, 486, 'c')] };
+  const other = { dep: 446, arr: 465, legs: [walk(446, 450), leg('metro', 'A', 450, 465, 'd')] };
+  const out = retime([tight, roomy, other], [leg('metro', 'A', 450, 465, 'a', { sdep: 444, sarr: 459, rt: 1 })]);
+  assert.deepEqual(out.map(i => i.legs.filter(l => l.trip).map(l => l.trip).join('+')), ['a+c', 'd']);
+  assert.deepEqual([out[0].dep, out[0].legs[1].dep, out[0].legs[2].arr, out[0].arr], [446, 450, 467, 486]); assert.equal(out[1], other);
 });

@@ -2,7 +2,7 @@
 // had to change, and says so.
 import crypto from 'node:crypto';
 import { solve, variants, needs, nextUp, snapshot, local, legKey, llKey, T, hm, daysBetween, checkPlan, decode, metres } from '../web/engine.js';
-import { merge } from './transit.mjs';
+import { merge, retime } from './transit.mjs';
 import { ops, FIELDS, fail, clean } from '../web/ops.js';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -160,6 +160,7 @@ export function createCore({ store, transit, push, now = Date.now, log = () => {
       if (l.dep > min + 15) break;
     }
     it.arr = it.legs.at(-1).arr;
+    e.its = e.its.flatMap(i => i === it ? [i] : retime([i], it.legs));
   }
 
   // ---- how long from a flat to each office, from tables fetched once

@@ -1,5 +1,5 @@
 // A pretend journey service with the same answers as the real one, for tests and for trying delays by hand.
-//   node test/mock-transit.mjs 4190        then e.g.  curl -d '{"late":{"22":12},"cancel":["A"]}' localhost:4190/control
+//   node test/mock-transit.mjs 4291        then e.g.  curl -d '{"late":{"22":12},"cancel":["A"]}' localhost:4291/control
 // "22" is the whole line, "22@06:20" one tram by its planned time in UTC.
 // Between any two places runs metro A every 6 minutes and tram 22 every 10; far apart, a train every hour.
 import http from 'node:http';
@@ -48,5 +48,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (u.pathname === '/control') { let s = ''; req.on('data', d => { s += d; }).on('end', () => { for (const k of Object.keys(ctl)) delete ctl[k]; Object.assign(ctl, JSON.parse(s || '{}')); res.end(JSON.stringify(ctl) + '\n'); }); return; }
     if (ctl.down) { res.statusCode = 503; return res.end('down'); }
     const j = a(u.pathname, u.searchParams); res.statusCode = j ? 200 : 404; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(j || {}));
-  }).listen(+process.argv[2] || 4190, '127.0.0.1');
+  }).listen(+process.argv[2] || 4291, '127.0.0.1');
 }

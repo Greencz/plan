@@ -53,7 +53,23 @@ export function merge(old, fresh, nowMin, asked = null) {
   const got = new Set(fresh.map(same));
   const from = Math.min(asked ?? Infinity, ...fresh.map(i => i.dep)), to = Math.max(...fresh.map(i => i.dep));
   const keep = (old || []).filter(i => !got.has(same(i)) && !(i.dep > from && i.dep < to && (nowMin == null || i.dep > nowMin)));
-  return [...keep, ...fresh].sort((a, b) => a.dep - b.dep).slice(-60);
+  return [...retime(keep, fresh.flatMap(i => i.legs)), ...fresh].sort((a, b) => a.dep - b.dep).slice(-60);
+}
+/* One tram can be part of several known journeys. What is heard about it in one counts for all of them,
+   and a journey whose change can no longer be caught is dropped. */
+export function retime(its, heard) {
+  const live = new Map(heard.filter(l => l.trip && l.rt).map(l => [l.trip, { d: l.dep - l.sdep, a: l.arr - l.sarr, x: l.x }]));
+  return its.flatMap(i => {
+    if (!i.legs.some(l => live.has(l.trip))) return [i];
+    const legs = i.legs.map(l => { const h = live.get(l.trip); return h ? { ...l, dep: l.sdep + h.d, arr: l.sarr + h.a, rt: 1, ...(h.x ? { x: 1 } : {}) } : { ...l }; });
+    const first = legs.findIndex(l => l.m !== 'walk');
+    for (let k = first - 1, t = legs[first].dep; k >= 0; k--) { const d = legs[k].arr - legs[k].dep; legs[k].arr = t; legs[k].dep = t -= d; }
+    let t = legs[first].arr;
+    for (const l of legs.slice(first + 1)) {
+      if (l.m === 'walk') { const d = l.arr - l.dep; l.dep = t; l.arr = t += d; } else { if (t - 1 > l.dep) return []; t = l.arr; }
+    }
+    return [{ ...i, legs, dep: legs[0].dep, arr: legs.at(-1).arr }];
+  });
 }
 
 export function createTransit({ base = 'https://api.transitous.org', agent = 'plan-app/1.0', tz, cap = 600, now = Date.now, fetcher = fetch, log = () => {}, count = { day: '', n: 0 }, onCount = () => {} }) {
