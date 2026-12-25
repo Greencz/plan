@@ -6,7 +6,7 @@ import * as V from './views.js';
 
 const $ = q => document.querySelector(q), keep = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or private */ } }, del(k) { try { localStorage.removeItem(k); } catch { /* same */ } } };
 const Q = new URLSearchParams(location.search);
-const A = { plans: keep.get('plans', []), owner: keep.get('owner', true), plan: null, state: { visits: {} }, legs: {}, S: null, groups: [], day: null, act: 0, list: [], tab: Q.get('tab') || 'route', size: 'peek', panel: '', sim: { queue: {}, late: {} }, preview: {}, iso: null, live: {}, offline: false, saved: null, theme: keep.get('theme', ''), push: 'none', remind: true, skew: 0, queue: keep.get('queue', []), pushKey: null };
+const A = { plans: keep.get('plans', []), owner: keep.get('owner', true), plan: null, state: { visits: {} }, legs: {}, S: null, groups: [], day: null, act: 0, list: [], tab: Q.get('tab') || 'route', size: 'peek', panel: '', sim: { queue: {}, late: {} }, preview: {}, iso: null, live: {}, offline: false, saved: null, theme: keep.get('theme', ''), push: 'none', remind: true, skew: keep.get('skew', 0), queue: keep.get('queue', []), pushKey: null };
 A.now = () => Date.now() + A.skew;
 let map = null, seen = {}, picked = false;
 const wide = () => innerWidth >= 900;
@@ -23,7 +23,7 @@ async function api(path, { method = 'GET', body } = {}) {
 const lost = e => !e.status;   // no answer at all, as opposed to a "no"
 function take(id, v) {
   if (A.plan && A.plan.id !== id && !v.plan) return;
-  A.skew = v.now - Date.now(); A.live = v.live; A.offline = false; A.saved = Date.now();
+  A.skew = v.now - Date.now(); keep.set('skew', Math.abs(A.skew) > 90000 ? A.skew : 0); A.live = v.live; A.offline = false; A.saved = Date.now();
   if (v.plan) A.plan = v.plan;
   if (v.state) { A.state = v.state; for (const q of A.queue) if (q.plan === id) run(q.o); }
   if (v.legs) A.legs = v.legs;
@@ -372,7 +372,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) pull
   if (Q.toString()) history.replaceState(null, '', './');
   if (want && keep.get('plan:' + want, null)) openPlan(want);
   try { await loadPlans(); } catch (e) { if (!lost(e)) toast(e.message); A.offline = lost(e); }
-  const id = A.plans.some(p => p.id === want) ? want : A.plans[0] && (A.plans.find(p => p.to >= local(Date.now(), 'Europe/Prague').date) || A.plans[0]).id;
+  const id = A.plans.some(p => p.id === want) ? want : A.plans[0] && (A.plans.find(p => p.to >= local(A.now(), 'Europe/Prague').date) || A.plans[0]).id;
   if (!id) { $('#body').innerHTML = A.offline ? '<p class="load">No connection yet. Try again when you have signal.</p>' : '<p class="load">There is no plan yet.</p>'; if (!A.offline && A.owner) { A.plan = { id: '', tz: 'Europe/Prague', places: {}, visits: [], title: 'Plan' }; think(); open('plan'); } return; }
   if (!A.plan || A.plan.id !== id) await openPlan(id); else { if (id !== want) await openPlan(id); await pull(); }
   refresh(true); startMap();
