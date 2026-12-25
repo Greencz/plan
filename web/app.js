@@ -158,8 +158,8 @@ function draw(fit) {
   if (A.tab === 'stay' && A.plan.stay) {
     for (const o of A.plan.stay.offices || []) pins.push({ id: 'o' + o, ll: P[o].ll, cls: 'dot', html: String(V.html`<i></i>${wide() ? V.html`<b>${P[o].n}</b>` : ''}`), label: P[o].n, z: 1 });
     const s = V.searchOf(A), as = V.areasOf(A);
-    as.forEach((a, i) => { pins.push({ id: 'a' + a.n, ll: a.ll, cls: 'area' + (a.n === s.area || (!s.area && !i) ? ' on' : ''), html: String(V.html`<i>${a.sum ?? '…'}</i>`), label: `${a.n}, ${a.sum} minutes`, on: () => pickArea(a.n), z: 3 }); pts.push(a.ll); });
-    for (const x of V.staysOf(A)) { pins.push({ id: 'f' + x.id, ll: x.ll, cls: `flat ${x.mark || ''} ${A.state.stay === x.id ? 'on' : ''}`, html: String(V.html`<i>${x.price ? V.money(x.price, '') : '★'}</i><b>${x.name}</b>`), label: x.name, on: () => { const e = document.querySelector(`[data-mark][data-id="${x.id}"]`); size('full'); if (e) e.closest('.flat').scrollIntoView({ block: 'center' }); }, z: 4 }); pts.push(x.ll); }
+    as.forEach((a, i) => { pins.push({ id: 'a' + a.n, ll: a.ll, cls: 'area' + (a.n === s.area || (!s.area && !i) ? ' on' : ''), html: String(V.html`<i>${a.sum ?? '…'}</i>`), label: `${a.n}, ${a.sum} minutes`, on: () => pickArea(a.n), z: a.n === s.area || (!s.area && !i) ? 4 : 3 }); pts.push(a.ll); });
+    for (const x of V.staysOf(A)) { pins.push({ id: 'f' + x.id, ll: x.ll, cls: `flat ${x.mark || ''} ${A.state.stay === x.id ? 'on' : ''}`, html: String(V.html`<i>${x.price ? V.money(x.price, '') : '★'}</i><b>${x.name}</b>`), label: x.name, on: () => { const e = document.querySelector(`[data-mark][data-id="${x.id}"]`); size('full'); if (e) e.closest('.flat').scrollIntoView({ block: 'center' }); }, z: 5 }); pts.push(x.ll); }
   } else {
     const all = A.tab !== 'route';
     A.list.forEach((e, i) => {
@@ -169,13 +169,14 @@ function draw(fit) {
     if (base && stops.length) { const alone = stops.every(e => metres(P[e.it.place].ll, base.ll) > 700); pins.push({ id: 'base', ll: base.ll, cls: 'dot home', html: String(V.html`<i></i>${alone ? V.html`<b>${base.guess ? 'Start' : base.n}</b>` : ''}`), label: base.n, z: 1 }); }
     const at = {};
     stops.forEach((e, n) => { const k = llKey(P[e.it.place].ll), cur = at[k], i = A.list.indexOf(e), on = !all && i === A.act; if (cur) { cur.n.push(n + 1); if (on) cur.i = i; cur.on ||= on; } else at[k] = { n: [n + 1], i, on, e }; });
-    for (const [k, x] of Object.entries(at)) { const p = P[x.e.it.place]; pins.push({ id: 's' + k, ll: p.ll, cls: `stop ${x.on ? 'on' : ''} ${x.e.it.st === 'missed' ? 'missed' : x.e.it.st === 'done' ? 'fin' : ''}`, html: String(V.html`<i>${x.n.join('·')}</i><b>${p.n}</b>`), label: p.n, on: () => choose(x.i), z: x.on ? 5 : 3 }); if (x.on) pts.push(p.ll); }
+    for (const [k, x] of Object.entries(at)) { const p = P[x.e.it.place]; pins.push({ id: 's' + k, ll: p.ll, cls: `stop ${x.on ? 'on' : ''} ${x.e.it.st === 'missed' ? 'missed' : x.e.it.st === 'done' ? 'fin' : ''}`, html: String(V.html`<i>${x.n.join('·')}</i>${wide() ? V.html`<b>${p.n}</b>` : ''}`), label: p.n, on: () => choose(x.i), z: x.on ? 5 : 3 }); if (x.on) pts.push(p.ll); }
     if (!pts.length) { for (const x of Object.values(at)) pts.push(P[x.e.it.place].ll); if (base && stops.length) pts.push(base.ll); }
+    if (!stops.length) for (const id of new Set(A.list.filter(e => e.it).map(e => e.it.place))) { pins.push({ id: 'o' + id, ll: P[id].ll, cls: 'dot', html: String(V.html`<i></i><b>${P[id].n}</b>`), label: P[id].n, z: 1 }); if (!pts.includes(P[id].ll)) pts.push(P[id].ll); }   // somebody else does the round: only show where
   }
   if (A.me) pins.push({ id: 'me', ll: A.me, cls: 'me', html: '<i></i>', z: 6 });
   map.legs(legs); map.pins(pins);
   if (!pts.length && A.plan.center) pts.push(A.plan.center);
-  if (fit) { const w = wide(), t = $('.top').getBoundingClientRect(); map.fit(pts, w ? { top: 130, bottom: 60, left: 520, right: 90 } : { top: t.bottom + 46, bottom: Math.min(A.h || 280, innerHeight * .56) + 66 + 34, left: 84, right: 92 }); }
+  if (fit) { const w = wide(), t = $('.top').getBoundingClientRect(); map.fit(pts, w ? { top: 130, bottom: 60, left: 520, right: 90 } : { top: t.bottom + 46, bottom: Math.min(A.h || 280, innerHeight * .56) + 66 + 62, left: 84, right: 92 }); }
 }
 function startMap() {
   const p = A.plan;

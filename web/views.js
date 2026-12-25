@@ -64,7 +64,7 @@ const cost = (A, it) => (it.v.cost != null ? it.v.cost : (A.S.places[it.place].f
 const fill = (A, it, s) => s.replace('{papers}', list(sure(A, it).map(w => 'the ' + (paperOf(A, w.p).the || paperOf(A, w.p).n.toLowerCase()))) || 'the papers').replace('{cost}', money(cost(A, it), A.plan.currency)).replace('{n}', it.work.length);
 
 function goLine(it) {
-  if (it.by) return html`<div class="go"><span class="wk">${it.by}</span></div>`;
+  if (it.by) return html`<div class="go"><span class="wk">Done by: ${it.by}</span></div>`;
   if (!it.leg || it.st === 'done') return '';
   if (it.leg.here) return html`<div class="go"><span class="wk">You are already there</span></div>`;
   return html`<div class="go">Leave ${T(it.dep)} ${badges(it.leg)} <span class="wk">${it.leg.est ? 'about ' : ''}${dur(it.arr - it.dep)}</span></div>`;
@@ -281,8 +281,17 @@ ${saved.length ? html`<p class="hint">Airbnb does not say the exact address befo
 }
 
 // ---- Delays
+/* The next journey: while you stand at an office, that is the way on from there. */
+function nextRide(S) {
+  const u = nextUp(S);
+  if (!u || !u.it || !['there', 'confirm'].includes(u.phase)) return u;
+  const d = S.days.find(x => x.date === S.now.date), it = d.items.slice(d.items.indexOf(u.it) + 1).find(x => !x.by && !['done', 'nothing', 'missed', 'notready'].includes(x.st));
+  if (it) return { it, phase: 'before' };
+  const tr = d.trips.find(x => x.pick && x.pick.arr > S.now.min);
+  return tr ? { tr, phase: tr.leg && !tr.leg.here ? 'before' : 'train' } : null;
+}
 export function delaysView(A) {
-  const S = A.S, l = A.live || {}, u = nextUp(S), leg = u && (u.it ? u.it.leg : u.tr.pick), al = [...(A.state.alerts || [])].reverse();
+  const S = A.S, l = A.live || {}, u = nextRide(S), leg = u && (u.it ? u.it.leg : u.tr.pick), al = [...(A.state.alerts || [])].reverse();
   const fresh = l.ok ? ago(A.now() - l.ok) : null, stops = A.list.filter(e => e.it && !e.it.by && e.it.st !== 'done').map(e => e.it);
   return html`<div class="sec"><h2>${A.offline ? 'No connection' : l.err && (!l.ok || A.now() - l.ok > 900000) ? 'Live times are not answering' : 'Watching your connections'}</h2>
 <p>${A.offline ? `Showing what was known ${A.saved ? ago(Date.now() - A.saved) : 'last time'}. Your taps are kept and sent later.` : fresh ? `Timetable checked ${fresh}. Delays show up on the day, from about an hour before you leave.` : 'Loading the timetable.'}</p>

@@ -353,7 +353,7 @@ export function verdict(S, dates) {
   if (nr) return { c: 'warn', t: `${P[nr.place].n} is not ready yet`, it: nr };
   if (tr && tr.lost) return { c: 'bad', t: 'No train left that you can reach', tr };
   if (tight) return { c: 'warn', t: `Tight at ${P[tight.place].n}`, it: tight };
-  if (tr) return { c: 'warn', t: `Later train: ${T(tr.pick.dep)}`, tr };
+  if (tr) return { c: 'warn', t: `${tr.want && T(tr.pick.sdep) < tr.want ? 'Earlier' : 'Later'} train: ${T(tr.pick.dep)}`, tr };
   const late = its.filter(i => i.leg && i.st !== 'done').flatMap(i => i.leg.legs).find(l => l.rt && l.dep - l.sdep >= 3);
   if (late) return { c: 'warn', t: `${late.n} runs ${Math.round(late.dep - late.sdep)} min late, still fits` };
   return its.length ? { c: 'ok', t: its.every(i => i.st === 'done') ? 'All done' : 'Everything fits' } : { c: '', t: '' };
