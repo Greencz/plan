@@ -91,7 +91,9 @@ export function createMap(el, { center, zoom = 12.5, dark = false, onTap = () =>
       if (key === last) return;
       last = key;
       const h = el.clientHeight, W = el.clientWidth, p = { ...pad };
-      if (p.top + p.bottom > h - 90) p.bottom = Math.max(20, h - 90 - p.top);
+      // a small screen: let the pins sit closer together, then closer to the top bar, and only then nearer the sheet
+      if (p.top + p.bottom > h - 48) p.top = Math.max(pad.top - 26, h - 48 - p.bottom);
+      if (p.top + p.bottom > h - 48) p.bottom = Math.max(20, h - 48 - p.top);
       if (p.left + p.right > W - 90) p.left = p.right = 30;
       try { m.fitBounds(b, { padding: p, maxZoom: max, duration: jump || calm() ? 0 : 650, essential: false }); } catch { /* a map with no size yet */ }
     },
