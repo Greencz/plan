@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef1ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Plan</title>
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/figtree-l.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map" role="region" aria-label="Map"></div>
+<div id="nomap" hidden>The map cannot be drawn in this browser. Everything else works.</div>
+<div class="top"><div class="days" id="days" role="group" aria-label="Days"></div><button class="stat" id="stat" aria-live="polite"></button></div>
+<div class="zoom" id="zoom"><button aria-label="Zoom in" data-zoom="1">+</button><button aria-label="Zoom out" data-zoom="-1">−</button><button aria-label="Show where I am" id="me"></button></div>
+<div class="attr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a></div>
+<main class="sheet" id="sheet"><button class="grab" id="grab" aria-label="Open or close the details"></button><div class="body" id="body"><p class="load">Loading your plan</p></div></main>
+<nav id="nav" aria-label="Sections"></nav>
+<div class="toast" id="toast" role="status" hidden></div>
+<dialog id="dlg"><form method="dialog" id="form"></form></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

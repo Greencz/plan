@@ -48,10 +48,10 @@ export function dropTwins(its) {
 }
 
 /* Puts a fresh answer into what is already known. A connection the answer should contain but does not is gone. */
-export function merge(old, fresh, nowMin) {
+export function merge(old, fresh, nowMin, asked = null) {
   const same = i => i.legs.filter(l => l.m !== 'walk').map(l => l.trip || `${l.n}@${l.sdep}`).join('+');
   const got = new Set(fresh.map(same));
-  const from = Math.min(...fresh.map(i => i.dep)), to = Math.max(...fresh.map(i => i.dep));
+  const from = Math.min(asked ?? Infinity, ...fresh.map(i => i.dep)), to = Math.max(...fresh.map(i => i.dep));
   const keep = (old || []).filter(i => !got.has(same(i)) && !(i.dep > from && i.dep < to && (nowMin == null || i.dep > nowMin)));
   return [...keep, ...fresh].sort((a, b) => a.dep - b.dep).slice(-60);
 }

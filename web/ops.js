@@ -2,7 +2,7 @@
 // works without signal; the server runs the same ones when they arrive.
 import { local } from './engine.js';
 
-const ID = /^[a-z0-9_-]{1,60}$/i, DATE = /^\d{4}-\d\d-\d\d$/;
+const ID = /^[a-z0-9][a-z0-9_-]{0,59}$/i, DATE = /^\d{4}-\d\d-\d\d$/;
 export const clean = (s, n) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, n);
 export const fail = m => { const e = new Error(m); e.status = 400; throw e; };
 

@@ -31,7 +31,12 @@ export function changes(told, snap, S, today, min) {
       next.v[id] = b;
     } else if (a.st === 'missed' && b.st !== 'missed') { out.push({ c: 'ok', t: `${name(id)} fits again: ${say(b.d)}, ${T(b.s)}.` }); next.v[id] = b; }
     else if (near && b.s != null && a.s != null && Math.abs(b.s - a.s) >= 10) { out.push({ c: 'warn', t: `${name(id)} is now at ${T(b.s)}, it was ${T(a.s)}.${it && it.leg && b.dep > min ? ` ${legLine(it.leg)}.` : ''}` }); next.v[id] = b; }
-    else if (near && b.dep > min && a.sig && b.sig && a.sig !== b.sig && a.dep != null) { out.push({ c: 'warn', t: `New connection to ${name(id)}: ${legLine(it.leg)}. Leave at ${T(b.dep)}.` }); next.v[id] = b; }
+    else if (near && a.sig && b.sig && a.sig !== b.sig && a.dep != null && b.dep > min - 3) { out.push({ c: 'warn', t: `New connection to ${name(id)}: ${legLine(it.leg)}. ${b.dep <= min + 1 ? 'Leave now.' : `Leave at ${T(b.dep)}.`}` }); next.v[id] = b; }
+    else if (near && a.sig && b.sig && a.sig !== b.sig && it && it.arr > min) {   // already on the way: a change does not work out
+      const l = it.leg.legs.find(l => l.m !== 'walk' && l.dep >= min);
+      if (l) out.push({ c: 'warn', t: `On the way to ${name(id)}: change to ${lineOf(l)} at ${T(l.dep)} from ${l.f}. You are there at ${T(it.arr)}.` });
+      next.v[id] = b;
+    }
     else if (near && b.dep > min && a.dep != null && Math.abs(b.dep - a.dep) >= 5) { out.push({ c: 'warn', t: `Leave for ${name(id)} at ${T(b.dep)}, not ${T(a.dep)}.` }); next.v[id] = b; }
     else if (!near) next.v[id] = b;   // far off: small changes are not news
   }
@@ -118,14 +123,15 @@ export function createCore({ store, transit, push, now = Date.now, log = () => {
   async function look(id, n) {
     const plan = getPlan(id), c = store.cache(id), l = local(now(), plan.tz), e = (c.legs[n.k] ||= { its: [], walk: null, at: 0, tried: {} });
     const nowMin = n.today ? l.min : null, want = Math.round((n.t ?? n.by ?? 0) / 10);
-    const add = r => { if (r.its.length) e.its = merge(e.its, r.its, nowMin); if (r.walk) e.walk = r.walk; for (const i of r.its) if (i.legs.some(l => l.rt)) live.rt = now(); };
-    if (n.today && n.dep != null && n.dep <= l.min && n.arrives > 0 && n.trips.length) await follow(plan, e, n, l.min);
+    let asked = null;
+    const add = r => { if (r.its.length) e.its = merge(e.its, r.its, nowMin, asked); if (r.walk) e.walk = r.walk; for (const i of r.its) if (i.legs.some(l => l.rt)) live.rt = now(); };
+    if (n.today && n.board != null && n.board <= l.min + 1 && n.arrives > 0 && n.trips.length) await follow(plan, e, n, l.min);
     else if (n.rail) {
       let t = n.today && n.dep != null ? Math.max(l.min - 5, n.dep - 40) : hm(n.from || '05:00');
       if (n.today && e.its.length === 0) t = Math.max(hm(n.from || '05:00'), l.min - 5);
       const pages = e.its.length && n.today ? 1 : 3;
-      for (let i = 0; i < pages; i++) { const r = await transit.plan(n.a, n.b, n.date, { t, rail: true, n: 6 }, plan.tz); add(r); const last = Math.max(0, ...r.its.map(i => i.dep)); if (!r.its.length || last >= 1260 || last <= t) break; t = last + 1; }
-    } else if (n.today && n.until <= 45) add(await transit.plan(n.a, n.b, n.date, { t: Math.max(l.min - 1, Math.min(n.dep, n.t ?? n.dep) - 8) }, plan.tz));
+      for (let i = 0; i < pages; i++) { const r = await transit.plan(n.a, n.b, n.date, { t, rail: true, n: 6 }, plan.tz); asked = t; add(r); const last = Math.max(0, ...r.its.map(i => i.dep)); if (!r.its.length || last >= 1260 || last <= t) break; t = last + 1; }
+    } else if (n.today && n.until <= 45) { asked = Math.max(l.min - 1, Math.min(n.dep, n.t ?? n.dep) - 8); add(await transit.plan(n.a, n.b, n.date, { t: asked }, plan.tz)); }
     else add(await transit.plan(n.a, n.b, n.date, { t: n.by != null ? null : n.t, by: n.by }, plan.tz));
     e.at = now(); e.tried = { ...(e.tried || {}), [want]: now() };
   }
@@ -188,7 +194,7 @@ export function createCore({ store, transit, push, now = Date.now, log = () => {
           }
         }
         if (dirty) { trim(id); store.saveCache(id); }
-        lock(id);
+        intend(id);
         const st = store.state(id), news = check(id, 'live'), rung = remind(id);
         if (news || rung) st.rev++;
         if (news || rung || dirty || !st.saved) { st.saved = 1; store.saveState(id); }
@@ -196,12 +202,12 @@ export function createCore({ store, transit, push, now = Date.now, log = () => {
     } catch (e) { log('tick', e.stack || e.message); } finally { busy = false; }
     if (again) { again = false; setTimeout(tick, 200).unref(); }
   }
-  /* Once you have set off, the plan stays with the tram you took. */
-  function lock(id) {
+  /* Remembers which tram or train you are about to take, so that once it has left the plan stays with it. */
+  function intend(id) {
     const st = store.state(id), n = nextUp(solutions(id)[0]);
-    if (!n || n.phase !== 'going' || !n.it.leg) return;
-    const l = n.it.leg.legs.find(l => l.m !== 'walk'), k = l ? `${l.n}@${l.sdep}` : null, cur = st.on && st.on[n.it.id];
-    if (k && !(cur && cur.d === n.it.date)) { (st.on ||= {})[n.it.id] = { d: n.it.date, k }; st.rev++; }
+    if (!n || !n.it || !n.it.leg || n.it.leg.est || !['before', 'going'].includes(n.phase)) return;
+    const l = n.it.leg.legs.find(l => l.m !== 'walk'), k = l ? `${l.n}@${l.sdep}` : null, cur = (st.on ||= {})[n.it.id];
+    if (k ? !cur || cur.k !== k || cur.d !== n.it.date : cur) { if (k) st.on[n.it.id] = { d: n.it.date, k }; else delete st.on[n.it.id]; st.rev++; st.saved = 0; }
   }
   function trim(id) {
     const c = store.cache(id), l = local(now(), getPlan(id).tz), keys = Object.keys(c.legs);
@@ -251,7 +257,7 @@ export function createCore({ store, transit, push, now = Date.now, log = () => {
     },
     savePlan(id, p) { checkPlan(p); const { id: _, ...rest } = p; store.savePlan(id, { ...rest, id, edited: now() }); const st = store.state(id); delete st.told; st.rev++; store.saveState(id); poke(); },
     create(p) {
-      const slug = clean(p.title, 60).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'plan';
+      const slug = clean(p.title, 60).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'plan';
       let id = slug; for (let i = 2; store.plans.has(id); i++) id = `${slug}-${i}`;
       this.savePlan(id, p); return id;
     },

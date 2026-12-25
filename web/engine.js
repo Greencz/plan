@@ -69,17 +69,20 @@ const cancelled = it => it.legs.some(l => l.x);
 const guessMin = (a, b) => { const d = metres(a, b); return Math.round(d < 900 ? d * 1.25 / 75 : 8 + d * 1.3 / 260); };
 
 /* One journey from a to b. `by`: be there by then (leave as late as possible). `t`: do not leave before. */
-export function travel(a, b, date, { t = null, by = null, lock = null }, legs) {
+export function travel(a, b, date, { t = null, by = null, lock = null, live = null }, legs) {
   const need = { a, b, date, t, by };
   if (metres(a, b) < 40) { const at = t ?? by; return { dep: at, arr: at, legs: [], need: null, here: true }; }
   const e = legs[legKey(a, b, date)];
   const walk = e && e.walk;
   const walked = at => ({ dep: at, arr: at + walk.dur, legs: [{ m: 'walk', f: '', t: '', dep: at, arr: at + walk.dur, p: walk.p, d: walk.dist }], need });
-  const its = ((e && e.its) || []).filter(i => !cancelled(i));
+  let its = ((e && e.its) || []).filter(i => !cancelled(i));
   let best = null, bs = Infinity;
-  if (lock) {   // already on board
-    const on = its.filter(i => { const l = i.legs.find(l => l.m !== 'walk'); return l && `${l.n}@${l.sdep}` === lock; }).sort((x, y) => x.arr - y.arr)[0];
+  if (lock && live != null) {   // the tram you were going to take: if it has left, you are on it; if not, only what can still be caught counts
+    const ride = i => i.legs.find(l => l.m !== 'walk');
+    const mine = i => ride(i) && `${ride(i).n}@${ride(i).sdep}` === lock, on = its.filter(i => mine(i) && ride(i).dep <= live).sort((x, y) => x.arr - y.arr)[0];
     if (on) return { ...on, need };
+    const still = its.filter(i => mine(i) || i.dep >= live - 2);
+    if (still.length) its = still;
   }
   if (by != null) {
     for (const i of its) if (i.arr <= by && (t == null || i.dep >= t)) { const s = by - i.dep + changes(i) * 4 + Math.max(0, walkMin(i) - 12) * .4; if (s < bs) { bs = s; best = i; } }
@@ -202,10 +205,11 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
           else if (target - t >= 150 && P[base] && pos !== base) { a = P[base]; opts = { by: target - (v.early ?? 10), t: t + 10 }; }   // a long gap: back to base first
           else opts = { t: t + 2 };
           const on = state.on && state.on[v.id];
-          if (on && on.d === date) opts.lock = on.k;
-          const j = travel(a.ll, pl.ll, date, opts, legs), arr = st.arr != null && st.d === date ? st.arr : j.arr + late;
-          if (Math.max(arr, target) <= wins[n][1]) { leg = j; w = wins[n]; k = n; it.arr = arr; it.via = a === P[base] && pos !== base ? base : null; it.start = Math.max(arr, target); }
-          else if (!leg) { leg = j; it.arr = arr; }
+          if (on && on.d === date && isToday(date)) { opts.lock = on.k; opts.live = now.min; }
+          // too late for one session: you are on your way already, so the next one starts from the same arrival
+          const j = leg || travel(a.ll, pl.ll, date, opts, legs), arr = st.arr != null && st.d === date ? st.arr : j.arr + late;
+          if (Math.max(arr, target) <= wins[n][1]) { leg = j; w = wins[n]; k = n; it.arr = arr; it.via ??= a === P[base] && pos !== base ? base : null; it.start = Math.max(arr, target); }
+          else { leg = j; it.arr = arr; it.via = a === P[base] && pos !== base ? base : null; }
         }
         it.leg = leg; it.dep = leg ? leg.dep : null;
         if (!w) { it.st = 'missed'; it.why = 'late'; it.cut = last; it.lost = today.length; it.waits = today.map(c => ({ p: c.p.id, i: c.i })); continue; }
@@ -273,6 +277,8 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
     }
     out.items = best.items; ps = best.ps;
     for (const it of best.items) {
+      // nothing to bring today because an earlier stop slipped: go along to the next day too
+      if (it.st === 'nothing' && !it.v.spare && it.v.days.some(d => d > date) && papers.some(p => !ps[p.id].off && p.steps.some((s, i) => i > ps[p.id].i && s.at === it.v.at && (!s.only || s.only.includes(it.id)) && (!it.v.does || !s.k || it.v.does.includes(s.k))))) { it.st = 'missed'; it.why = 'before'; }
       if (it.st !== 'missed' && it.st !== 'notready') continue;
       if (it.v.spare && it.st === 'missed') { it.st = 'nothing'; continue; }
       if (state.pin && state.pin[it.id] === date) { it.pinned = true; continue; }   // "keep it here": show that it does not fit, do not move it
@@ -342,7 +348,7 @@ export function nextUp(S) {
 /* How a day looks in one line. */
 export function verdict(S, dates) {
   const ds = S.days.filter(d => dates.includes(d.date)), its = ds.flatMap(d => d.items), P = S.places;
-  const miss = its.find(i => i.st === 'missed'), nr = its.find(i => i.st === 'notready' && i.to), tr = ds.flatMap(d => d.trips).find(t => t.lost || t.changed), tight = its.find(i => i.st === 'tight');
+  const miss = its.find(i => i.st === 'missed' && i.why !== 'before') || its.find(i => i.st === 'missed'), nr = its.find(i => i.st === 'notready' && i.to), tr = ds.flatMap(d => d.trips).find(t => t.lost || t.changed), tight = its.find(i => i.st === 'tight');
   if (miss) return { c: 'bad', t: miss.why === 'closed' ? `${P[miss.place].n} is closed that day` : `${P[miss.place].n} does not fit any more`, it: miss };
   if (nr) return { c: 'warn', t: `${P[nr.place].n} is not ready yet`, it: nr };
   if (tr && tr.lost) return { c: 'bad', t: 'No train left that you can reach', tr };
@@ -357,9 +363,9 @@ export function verdict(S, dates) {
 export function needs(S) {
   const out = [];
   for (const d of S.days) {
-    for (const it of d.items) if (it.leg && it.leg.need && it.st !== 'done' && !it.arrived) out.push({ ...it.leg.need, dep: it.dep, arr: it.arr, est: !!it.leg.est, trips: it.leg.legs.filter(l => l.trip).map(l => l.trip), v: it.id });
+    for (const it of d.items) if (it.leg && it.leg.need && it.st !== 'done' && !it.arrived) out.push({ ...it.leg.need, dep: it.dep, arr: it.arr, est: !!it.leg.est, trips: it.leg.legs.filter(l => l.trip).map(l => l.trip), board: (it.leg.legs.find(l => l.trip) || {}).dep ?? null, v: it.id });
     for (const x of d.trips) {
-      out.push({ ...x.need, dep: x.pick ? x.pick.dep : null, arr: x.pick ? x.pick.arr : null, est: !x.opts.length, trips: x.pick ? x.pick.legs.filter(l => l.trip).map(l => l.trip) : [], trip: x.id });
+      out.push({ ...x.need, dep: x.pick ? x.pick.dep : null, arr: x.pick ? x.pick.arr : null, est: !x.opts.length, trips: x.pick ? x.pick.legs.filter(l => l.trip).map(l => l.trip) : [], board: x.pick ? x.pick.dep : null, trip: x.id });
       if (x.leg && x.leg.need) out.push({ ...x.leg.need, dep: x.leg.dep, arr: x.leg.arr, est: !!x.leg.est, trips: [], trip: x.id });
     }
   }

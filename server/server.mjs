@@ -88,13 +88,17 @@ export function createApp({ dataDir, password, now = Date.now, delay = 400, log 
 
   // ---- the app's own files. Nothing private is in them, so they need no password.
   const files = new Map();
+  let print = '';
+  const version = () => { if (!print) { const h = crypto.createHash('sha1'); for (const f of fs.readdirSync(WEB, { recursive: true }).map(String).sort()) if (/\.\w+$/.test(f) && !/(^|\/)\./.test(f)) h.update(f).update(fs.readFileSync(path.join(WEB, f))); print = h.digest('hex').slice(0, 12); } return print; };
   function asset(req, res, name) {
     const abs = path.join(WEB, name);
     if (!abs.startsWith(WEB) || /(^|\/)\./.test(name)) return text(req, res, 404, 'not found');
     let st; try { st = fs.statSync(abs); if (!st.isFile()) throw 0; } catch { return text(req, res, 404, 'not found'); }
     let f = files.get(name);
     if (!f || f.at !== st.mtimeMs || f.size !== st.size) {
-      const buf = fs.readFileSync(abs), type = TYPES[path.extname(name)] || 'application/octet-stream';
+      let buf = fs.readFileSync(abs);
+      if (name === 'sw.js') buf = Buffer.from(buf.toString('utf8').replace('__VERSION__', version()));
+      const type = TYPES[path.extname(name)] || 'application/octet-stream';
       files.set(name, f = { at: st.mtimeMs, size: st.size, buf, type, gz: /text|javascript|json|svg/.test(type) ? zlib.gzipSync(buf, { level: 9 }) : null, etag: `"${crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 16)}"` });
     }
     const h = { ...BASE, 'Cache-Control': /^(vendor|fonts)\//.test(name) ? 'public, max-age=2592000' : 'no-cache', ETag: f.etag, 'Content-Type': f.type, Vary: 'Accept-Encoding' };

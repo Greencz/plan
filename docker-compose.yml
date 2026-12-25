@@ -1,0 +1,22 @@
+# Copy this file and .env.example (as .env) into a folder of their own, then: docker compose up -d
+# The app is built into the image, so nothing but ./data is read from the disk while it runs. Back up ./data.
+name: plan
+services:
+  web:
+    image: plan-web
+    build: ${PLAN_SRC:-.}
+    container_name: plan-web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    ports:
+      # only this machine: put a tunnel or a proxy that speaks https in front of it
+      - "127.0.0.1:${PLAN_PORT:-8100}:8080"
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

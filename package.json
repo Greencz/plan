@@ -1,0 +1,10 @@
+{
+ "name": "plan",
+ "version": "1.0.0",
+ "description": "A phone-first planner for a few days of errands: map, live public transport, and a plan that repairs itself",
+ "type": "module",
+ "private": true,
+ "license": "MIT",
+ "engines": { "node": ">=22" },
+ "scripts": { "start": "node server/server.mjs", "test": "node --test test/*.test.mjs" }
+}
