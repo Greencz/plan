@@ -73,8 +73,8 @@ export function createCore({ store, transit, push, now = Date.now, log = () => {
     const bad = lines.some(l => l.c === 'bad');
     const a = { id: crypto.randomBytes(5).toString('hex'), t: now(), kind, cause, c: bad ? 'bad' : lines.some(l => l.c === 'warn') ? 'warn' : 'ok', title: title || (bad ? 'The plan had to change' : lines[0].c === 'ok' ? 'Good news' : 'Plan updated'), lines, undo };
     state.alerts = [...(state.alerts || []), a].slice(-60);
-    if (!quiet && push) push.send(true).catch(() => {});
-    log(`${kind}: ${lines.length} line(s)${quiet ? '' : ', sent to phones'}`);
+    const what = `${kind}: ${lines.length} line(s)`;
+    if (!quiet && push) push.send(true).then(n => log(`${what}, reached ${n} phone(s)`), e => log(`${what}, not sent: ${e.message}`)); else log(what);
     return a;
   }
   /* Compares with what was last told. Returns true if there was news. */

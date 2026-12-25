@@ -19,7 +19,7 @@ export function vapid(endpoint, keys, contact, nowMs) {
 const HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)notify\.windows\.com$/];
 export function goodEndpoint(s) { try { const u = new URL(s); return u.protocol === 'https:' && !u.port && s.length < 1000 && HOSTS.some(h => h.test(u.hostname)); } catch { return false; } }
 
-export function createPush({ settings, save, contact = 'mailto:plan-app@example.com', fetcher = fetch, now = Date.now, log = () => {} }) {
+export function createPush({ settings, save, contact = 'mailto:plan-app@example.com', fetcher = fetch, now = Date.now, clock = Date.now, log = () => {} }) {   // clock: push services check the signature against the real time, even while PLAN_NOW acts out another day
   if (!settings.push) { settings.push = { keys: makeKeys(), subs: [] }; save(); }
   const S = settings.push;
   return {
@@ -31,7 +31,7 @@ export function createPush({ settings, save, contact = 'mailto:plan-app@example.
     async send(urgent = true) {
       const res = await Promise.all(S.subs.map(async s => {
         try {
-          const r = await fetcher(s.e, { method: 'POST', headers: { TTL: '3600', Urgency: urgent ? 'high' : 'normal', 'Content-Length': '0', Authorization: vapid(s.e, S.keys, contact, now()) }, signal: AbortSignal.timeout(15000) });
+          const r = await fetcher(s.e, { method: 'POST', headers: { TTL: '3600', Urgency: urgent ? 'high' : 'normal', 'Content-Length': '0', Authorization: vapid(s.e, S.keys, contact, clock()) }, signal: AbortSignal.timeout(15000) });
           if (r.status === 404 || r.status === 410) return { s, gone: true };
           if (!r.ok) log('push refused', r.status);
           return { s, ok: r.ok };

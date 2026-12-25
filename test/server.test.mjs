@@ -85,3 +85,7 @@ test('notifications: signed as browsers expect, nothing inside, dead phones forg
   assert.equal((await send('/api/push', { endpoint: 'https://evil.example/' })).status, 400);
 });
 test('no notification without news', async () => { const r = rig(); await r.settle(5); assert.equal(r.sent.length, 0); });
+test('notifications are signed with the real time, even while another day is acted out', async () => {
+  let auth; const p = createPush({ settings: {}, save() {}, now: () => Date.now() + 5 * 86400000, fetcher: async (u, o) => { auth = o.headers.Authorization; return { ok: true, status: 201 }; } }); p.add('https://fcm.googleapis.com/fcm/send/live'); await p.send();
+  const { exp } = JSON.parse(Buffer.from(auth.match(/t=[^.]+\.([^.]+)\./)[1], 'base64url')); assert.ok(exp * 1000 > Date.now() && exp * 1000 < Date.now() + 86400000, 'push services refuse more than a day ahead');
+});

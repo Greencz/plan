@@ -202,11 +202,14 @@ const cur = () => A.list[A.act] && A.list[A.act].it;
 const visit = o => { const it = cur(); if (it) { A.panel = ''; tap({ op: 'visit', id: it.id, ...o }); } };
 
 // ---- notifications
+const pushKey = () => Uint8Array.from(atob(A.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+/* A subscription made with other keys (the server was set up again) can no longer be written to. */
+const ours = s => { const k = s && s.options && s.options.applicationServerKey; return !!s && (!k || !A.pushKey || String(new Uint8Array(k)) === String(pushKey())); };
 async function pushState() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { A.push = 'none'; return; }
   if (Notification.permission === 'denied') { A.push = 'denied'; return; }
   const r = await navigator.serviceWorker.getRegistration(), s = r && await r.pushManager.getSubscription();
-  A.push = s && Notification.permission === 'granted' ? 'on' : 'off';
+  A.push = ours(s) && Notification.permission === 'granted' ? 'on' : 'off';
 }
 async function pushDo(k, b) {
   b.disabled = true;
@@ -214,8 +217,8 @@ async function pushDo(k, b) {
     const r = await navigator.serviceWorker.ready;
     if (k === 'on') {
       if (await Notification.requestPermission() !== 'granted') { A.push = 'denied'; return refresh(); }
-      const raw = Uint8Array.from(atob(A.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-      const s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+      const old = await r.pushManager.getSubscription(); if (old && !ours(old)) await old.unsubscribe();
+      const s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey() });
       await api('push', { method: 'POST', body: { endpoint: s.endpoint } });
       await api('push/test', { method: 'POST', body: { plan: A.plan.id } });
     } else if (k === 'test') { const x = await api('push/test', { method: 'POST', body: { plan: A.plan.id } }); toast(x.sent ? 'Sent. It should arrive in a few seconds.' : 'No phone took the message.'); } else {
