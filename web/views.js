@@ -52,18 +52,20 @@ export function chip(A) {
   if (v.c === 'bad' || v.c === 'warn') return v;
   const n = A.isToday && nextUp(A.S);
   if (n && n.phase === 'before' && n.in < 600) return { c: 'ok', t: n.in < 1 ? 'Leave now' : `Leave in ${dur(n.in)}` };
+  if (n && n.phase === 'call' && n.in < 600) return { c: 'ok', t: n.in < 1 ? `Call: ${A.S.places[n.it.place].n}` : `Call in ${dur(n.in)}` };
   if (n && n.phase === 'train') return { c: 'ok', t: `${n.tr.pick.n} in ${dur(n.in)}` };
   return v.t ? v : { c: '', t: A.day.title };
 }
 
 // ---- Route
 const doneBy = (A, it) => A.state.visits && A.state.visits[it.id];
-export const paperOf = (A, id) => (A.plan.papers || []).find(p => p.id === id);
+export const paperOf = (A, id) => (A.S.plan.papers || []).find(p => p.id === id);
 const sure = (A, it) => it.work.filter(w => { const p = paperOf(A, w.p); return p && !p.steps[w.i].maybe; });
 const cost = (A, it) => (it.v.cost != null ? it.v.cost : (A.S.places[it.place].fee || 0) * sure(A, it).length);
 const fill = (A, it, s) => s.replace('{papers}', list(sure(A, it).map(w => 'the ' + (paperOf(A, w.p).the || paperOf(A, w.p).n.toLowerCase()))) || 'the papers').replace('{cost}', money(cost(A, it), A.plan.currency)).replace('{n}', it.work.length);
 
 function goLine(it) {
+  if (it.call) return html`<div class="go"><span class="wk">By phone, no trip</span></div>`;
   if (it.by) return html`<div class="go"><span class="wk">Done by: ${it.by}</span></div>`;
   if (!it.leg || it.st === 'done') return '';
   if (it.leg.here) return html`<div class="go"><span class="wk">You are already there</span></div>`;
@@ -116,7 +118,7 @@ function status(A, it) {
   if (it.st === 'missed') return html`<div class="slack bad">${it.then ? `The papers go there on ${day(it.then.date)}` : it.v.miss || 'Pick another day below'}</div>`;
   if (it.st === 'notready') return html`<div class="slack warn">Nothing is ready to collect yet</div>`;
   if (it.v.aim) return html`<div class="slack warn">Not confirmed yet</div>`;
-  if (it.by) return '';
+  if (it.by || it.call) return '';
   const w = windows(A.S.places[it.place], it.date);
   if (!w.length || (w[0][0] === 0 && w[0][1] >= 1439)) return '';
   return html`<div class="slack ${it.st === 'tight' ? 'warn' : 'ok'}">${dur(it.slack)} to spare${!A.S.places[it.place].hours.margin && w.some(x => x[1] === it.cut && x[2] > x[1]) ? `, last entry ${T(it.cut)}` : ` before ${T(it.cut)}`}</div>`;
@@ -125,10 +127,12 @@ function nowLine(A, e) {
   if (!A.isToday || !A.up) return '';
   const u = A.up;
   if (!((u.it && e.it && u.it.id === e.it.id) || (u.tr && e.tr && u.tr.id === e.tr.id))) return '';
-  const t = { before: u.in < 1 ? 'Leave now' : `Leave in ${dur(u.in)}`, going: `On the way, there in ${dur(u.in)}`, there: `You are here, about ${dur(u.in)} more`, confirm: 'Finished here?', train: `Leaves in ${dur(u.in)}`, aboard: `On board, there in ${dur(u.in)}` }[u.phase];
+  const t = { before: u.in < 1 ? 'Leave now' : `Leave in ${dur(u.in)}`, going: `On the way, there in ${dur(u.in)}`, there: `You are here, about ${dur(u.in)} more`, confirm: 'Finished here?', call: u.in < 1 ? 'Call now' : `Call in ${dur(u.in)}`, train: `Leaves in ${dur(u.in)}`, aboard: `On board, there in ${dur(u.in)}` }[u.phase];
   return html`<div class="now ${u.phase}">${t}</div>`;
 }
+const dial = P => P.tel && html`<a class="btn p" href="tel:${P.tel.replace(/ /g, '')}">Call ${P.tel.replace('+420 ', '')}</a>`;
 function nowActs(A, e) {
+  if (e.it && e.it.call) return ['done', 'missed'].includes(e.it.st) ? '' : html`<div class="acts">${dial(A.S.places[e.it.place])}</div>`;
   if (!A.owner || !e.it || e.it.by || !A.isToday || !A.up || !A.up.it || A.up.it.id !== e.it.id) return '';
   const p = A.up.phase;
   return html`<div class="acts">${p === 'before' ? html`<button class="btn" data-panel="leave">Leaving later</button><button class="btn" data-do="arrive">I am there</button>` : p === 'going' ? html`<button class="btn" data-panel="leave">I missed it</button><button class="btn p" data-do="arrive">I am there</button>` : html`<button class="btn" data-panel="wait">Still waiting</button><button class="btn p" data-panel="done">Done here</button>`}</div>`;
@@ -167,7 +171,7 @@ function panel(A, it) {
   if (k === 'leave') return html`<div class="panel"><h3>When do you leave?</h3><div class="chips">${[0, 5, 10, 15, 20, 30, 45, 60].map(m => html`<button data-leave="${m}">${m ? 'In ' + dur(m) : 'Now'}</button>`)}</div></div>`;
   if (k === 'done') {
     const w = it.st === 'done' ? it.work : it.work.length ? it.work : [];
-    return html`<div class="panel"><h3>${w.length ? 'What did you get done?' : 'Finished here?'}</h3>${w.map(x => { const p = paperOf(A, x.p), s = p.steps[x.i]; return html`<label class="ck"><input type="checkbox" data-got="${x.p}.${x.i}" ${s.maybe ? '' : raw('checked')} ${s.maybe ? raw(`data-maybe="${esc(x.p)}"`) : ''}><span><b>${p.n}</b><small>${s.n}</small></span></label>`; })}<div class="row"><button class="btn p" data-save-done>Save</button><button class="btn" data-panel="">Cancel</button></div></div>`;
+    return html`<div class="panel"><h3>${w.length ? 'What did you get done?' : it.call ? 'Finished the call?' : 'Finished here?'}</h3>${w.map(x => { const p = paperOf(A, x.p), s = p.steps[x.i]; return html`<label class="ck"><input type="checkbox" data-got="${x.p}.${x.i}" ${s.maybe ? '' : raw('checked')} ${s.maybe ? raw(`data-maybe="${esc(x.p)}"`) : ''}><span><b>${p.n}</b><small>${s.n}</small></span></label>`; })}<div class="row"><button class="btn p" data-save-done>Save</button><button class="btn" data-panel="">Cancel</button></div></div>`;
   }
   if (k === 'move') {
     const P = A.S.places[it.place], from = A.S.now ? A.S.now.date : it.date, opts = [];
@@ -196,13 +200,13 @@ ${t.leg && t.leg.legs.length ? html`<h3>To the station</h3><ol class="legs">${le
 ${soon.length ? html`<h3>Other trains</h3><ul class="tr">${t.opts.map(o => html`<li class="${o === x ? 'on' : ''} ${o.ok ? '' : 'off'}"><div><b>${T(o.dep)}</b><span>${T(o.arr)}</span></div><div><b>${o.n}</b><span>${[o.op, dur(o.arr - o.dep), o.x ? 'cancelled' : !o.ok ? 'too early for you' : '', lateOf({ ...o, rt: o.rt }) >= 1 ? `${lateOf({ ...o })} min late` : '', (t.trip.notes || {})[T(o.sdep)]].filter(Boolean).join('. ')}</span></div>${o === x ? html`<em>Chosen</em>` : A.owner && o.ok ? html`<button class="btn" data-trip="${t.id}" data-dep="${T(o.sdep)}">Take it</button>` : ''}</li>`)}</ul>` : ''}</div>`;
 }
 function stopDetail(A, it) {
-  const v = it.v, P = A.S.places[it.place], done = it.st === 'done', here = A.isToday && !it.by, t = A.state.ticks || {};
+  const v = it.v, P = A.S.places[it.place], done = it.st === 'done', here = A.isToday && !it.by && !it.call, t = A.state.ticks || {};
   const words = v.say && (v.say.find(s => s.papers && s.papers.length === it.work.length && s.papers.every(p => it.work.some(w => w.p === p))) || v.say.find(s => !s.papers)) || P.say;
   const papers = it.work.map(w => paperOf(A, w.p)).filter(Boolean), c = cost(A, it), io = idos(A, it), from = it.leg && it.leg.need && it.leg.need.a;
   const collect = it.work.some(w => paperOf(A, w.p).steps[w.i].k === 'out') || it.st === 'notready';
-  return html`<div class="sec"><h2>${P.n}</h2><p>${P.a || ''}</p>${P.note ? html`<p class="tip">${P.note}</p>` : ''}
+  return html`<div class="sec"><h2>${it.call ? `Call: ${P.n}` : P.n}</h2><p>${it.call ? it.v.what || '' : P.a || ''}</p>${P.note ? html`<p class="tip">${P.note}</p>` : ''}
 ${panel(A, it)}
-${A.owner && !A.panel ? html`<div class="row">${done ? html`<button class="btn" data-do="reset">Not done after all</button>` : html`${it.st === 'missed' || it.st === 'notready' ? '' : html`<button class="btn ${it.confirm ? 'p' : ''}" data-panel="done">Done</button>`}${here && it.st !== 'missed' ? html`<button class="btn" data-panel="wait">Still waiting</button>` : ''}${collect ? html`<button class="btn" data-panel="notready">Not ready yet</button>` : ''}<button class="btn" data-panel="move">Another day</button>`}${it.to ? html`<button class="btn" data-keep="${it.id}" data-date="${it.date}">Keep it on ${day(it.date)}</button>` : ''}${it.st === 'missed' ? (v.offer || []).map(d => html`<button class="btn p" data-move="${d}">Go on ${day(d)}</button>`) : ''}</div>` : ''}
+${A.owner && !A.panel ? html`<div class="row">${it.call && !done ? dial(P) : ''}${done ? html`<button class="btn" data-do="reset">Not done after all</button>` : html`${it.st === 'missed' || it.st === 'notready' ? '' : html`<button class="btn ${it.confirm ? 'p' : ''}" data-panel="done">Done</button>`}${here && it.st !== 'missed' ? html`<button class="btn" data-panel="wait">Still waiting</button>` : ''}${collect ? html`<button class="btn" data-panel="notready">Not ready yet</button>` : ''}<button class="btn" data-panel="move">Another day</button>`}${it.to ? html`<button class="btn" data-keep="${it.id}" data-date="${it.date}">Keep it on ${day(it.date)}</button>` : ''}${it.st === 'missed' ? (v.offer || []).map(d => html`<button class="btn p" data-move="${d}">Go on ${day(d)}</button>`) : ''}</div>` : ''}
 ${it.st === 'missed' && v.miss ? html`<p class="tip">${v.miss}</p>` : ''}
 ${v.do && v.do.length ? html`<h3>To do</h3>${v.do.map((d, i) => check(`${v.id}-${i}`, fill(A, it, d), t[`${v.id}-${i}`], !A.owner))}` : ''}
 ${done ? '' : hoursOf(A, it)}
@@ -213,11 +217,24 @@ ${papers.length ? html`<h3>Papers to bring</h3><div class="tags">${papers.map(p 
 ${v.miss && it.st !== 'missed' && !done ? html`<h3>If it goes wrong</h3><p>${v.miss}</p>` : ''}
 ${P.tel || P.mail ? html`<h3>Contact</h3><div class="row">${P.tel ? html`<a class="btn" href="tel:${P.tel.replace(/ /g, '')}">Call ${P.tel.replace('+420 ', '')}</a>` : ''}${P.mail ? html`<a class="btn" href="mailto:${P.mail}">Email</a>` : ''}</div>` : ''}</div>`;
 }
-const decided = A => (A.plan.options || []).filter(o => choiceOf(A.plan, A.state, o.id) && A.S.days.some(d => A.day.dates.includes(d.date) && d.items.some(i => i.v.opt && i.v.opt[o.id]))).map(o => html`<div class="after"><p>${o.q} You decided: <b>${o.choices.find(c => c.id === choiceOf(A.plan, A.state, o.id)).n}</b>.</p>${A.owner ? html`<button class="btn" data-opt="${o.id}" data-v="">Show both again</button>` : ''}</div>`);
+
+// ---- open choices: every way stays in the plan until one is picked
+const optionsOf = A => A.S.plan.options || [];
+const isOpen = (A, o) => !choiceOf(A.plan, A.state, o.id);
+const onDay = (A, o) => (o.dates ? A.day.dates.some(d => o.dates.includes(d)) : A.S.days.some(d => A.day.dates.includes(d.date) && d.items.some(i => i.v.opt && i.v.opt[o.id])));
+const shownOf = (A, o) => o.choices.find(c => c.id === A.S.opt[o.id]);
+/* What else this screen depends on: an open choice asked about on other days */
+const depends = (A, q) => optionsOf(A).slice(0, q ? optionsOf(A).indexOf(q) : undefined).filter(o => o !== q && o.label && isOpen(A, o) && !onDay(A, o)).map(o => html`<p>${o.label}: <b>${shownOf(A, o).n}</b></p>`);
+const chooser = (A, q, under = '') => html`<div class="either"><h2>${q.q}</h2>${under}<div class="seg${q.choices.length > 2 ? ' many' : ''}">${q.choices.map(c => html`<button data-preview="${q.id}" data-v="${c.id}" aria-pressed="${c.id === A.S.opt[q.id]}">${c.n}</button>`)}</div></div>`;
+const compare = (A, q) => (q.compare ? html`<table class="cmp"><thead><tr>${q.choices.map(c => html`<th scope="col" class="${c.id === A.S.opt[q.id] ? 'on' : ''}">${c.n}</th>`)}</tr></thead><tbody>${q.compare.map(([l, ...v]) => html`<tr class="l"><th scope="row" colspan="${q.choices.length}">${l}</th></tr><tr>${v.map((x, i) => html`<td class="${q.choices[i].id === A.S.opt[q.id] ? 'on' : ''}">${x}</td>`)}</tr>`)}</tbody></table>` : '');
+function deciding(A, q) {
+  const cur = shownOf(A, q), first = q.choices[0], n = q.choices.length;
+  return html`<div class="after"><p>${cur.x} ${n === 2 ? 'Both ways stay' : `All ${n} stay`} here until you decide.${cur !== first ? ` Until then, reminders follow “${first.n}”.` : ''}</p>${compare(A, q)}${A.owner ? html`<button class="btn p" data-opt="${q.id}" data-v="${cur.id}">Decide: ${cur.n}</button>` : ''}</div>`;
+}
+const decided = A => optionsOf(A).filter(o => !isOpen(A, o) && onDay(A, o)).map(o => html`<div class="after"><p>${o.q} You decided: <b>${o.choices.find(c => c.id === choiceOf(A.plan, A.state, o.id)).n}</b>.</p>${A.owner ? html`<button class="btn" data-opt="${o.id}" data-v="">Show ${o.choices.length === 2 ? 'both' : 'all'} again</button>` : ''}</div>`);
 export function routeView(A) {
-  const q = (A.plan.options || []).find(o => !choiceOf(A.plan, A.state, o.id) && A.S.days.some(d => A.day.dates.includes(d.date) && d.items.some(i => i.v.opt && i.v.opt[o.id])));
-  const cur = q && A.S.opt[q.id];
-  return html`${q ? html`<div class="either"><h2>${q.q}</h2><div class="seg">${q.choices.map(c => html`<button data-preview="${q.id}" data-v="${c.id}" aria-pressed="${c.id === cur}">${c.n}</button>`)}</div></div>` : ''}<div class="cards">${A.list.map((e, i) => card(A, e, i))}</div>${q ? html`<div class="after"><p>${q.choices.find(c => c.id === cur).x} Both ways stay here until you decide.</p>${A.owner ? html`<button class="btn" data-opt="${q.id}" data-v="${cur}">Decide: ${q.choices.find(c => c.id === cur).n}</button>` : ''}</div>` : ''}${decided(A)}${detail(A)}`;
+  const q = optionsOf(A).find(o => isOpen(A, o) && onDay(A, o)), under = depends(A, q);
+  return html`${q ? chooser(A, q, under) : under.length ? html`<div class="either">${under}</div>` : ''}<div class="cards">${A.list.map((e, i) => card(A, e, i))}</div>${q ? deciding(A, q) : ''}${decided(A)}${detail(A)}`;
 }
 
 // ---- Papers: every paper is a line, every office a station
@@ -226,7 +243,8 @@ function headline(A) {
   const at = k => { const [p, i] = k.split('.'), x = A.S.papers.find(x => x.id === p); return x && x.steps[+i]; };
   const live = A.S.papers.filter(p => !p.off && !p.steps.every(s => s.maybe)), left = live.filter(p => !p.complete || p.steps.some(s => !s.done));
   if (!left.length && live.length) return ['Every paper is finished', ''];
-  if (A.plan.headline && Object.entries(A.plan.headlineWhen || {}).every(([k, d]) => at(k) && at(k).date === d)) return [A.plan.headline, Object.keys(A.plan.headlineWhen || {}).some(k => at(k).done) ? '' : A.plan.headlineNote || ''];
+  const H = A.S.plan;
+  if (H.headline && Object.entries(H.headlineWhen || {}).every(([k, d]) => at(k) && at(k).date === d)) return [H.headline, Object.keys(H.headlineWhen || {}).some(k => at(k).done) ? '' : H.headlineNote || ''];
   const open = left.filter(p => p.steps.some(s => !s.date)), end = left.filter(p => !open.includes(p)).map(p => p.steps.at(-1).date).sort().at(-1);
   return [open.length ? `${list(open.map(p => p.p.n))}: a step has no visit yet` : `All papers can be finished by ${day(end)}`, end && open.length ? `The rest can be finished by ${day(end)}.` : 'The plan changed. This is what still works.'];
 }
@@ -241,7 +259,7 @@ export function papersView(A) {
       if (e.tr) { if (e.tr.pick) row.push(html`<div class="rw train"><b>${e.tr.trip.n}</b><span>${T(e.tr.pick.dep)} ${e.tr.pick.n}</span></div>`); continue; }
       const it = e.it, off = iso && !it.work.some(w => w.p === iso.id);
       const mark = it.st === 'missed' ? 'miss' : it.st === 'done' ? 'done' : it.confirm ? 'ask' : '';
-      row.push(html`<button class="rw ${off ? 'dim' : ''} ${mark}" data-goto="${it.id}" data-date="${it.date}" data-ps="${it.work.map(w => w.p).join(' ')}" data-mark="${mark}"><b>${it.st === 'missed' ? '' : html`<time>${T(it.start)}</time> `}${S.places[it.place].n}</b><span>${it.st === 'missed' ? (it.to ? `Moved to ${day(it.to)}` : 'Too late that day') : `${g.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what}`}</span></button>`);
+      row.push(html`<button class="rw ${off ? 'dim' : ''} ${mark}" data-goto="${it.id}" data-date="${it.date}" data-ps="${it.work.map(w => w.p).join(' ')}" data-mark="${mark}"><b>${it.st === 'missed' ? '' : html`<time>${T(it.start)}</time> `}${it.call ? 'Call: ' : ''}${S.places[it.place].n}</b><span>${it.st === 'missed' ? (it.to ? `Moved to ${day(it.to)}` : 'Too late that day') : `${g.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what}`}</span></button>`);
     }
   }
   const next = p => p.steps.find(s => !s.done);
@@ -250,8 +268,8 @@ export function papersView(A) {
     const n = next(p); if (!n) return 'Finished.';
     return html`Next: <b>${n.n}</b>${n.date ? `, ${day(n.date)}` : '. No visit is planned for this yet.'}`;
   };
-  const [head, under] = headline(A);
-  return html`<div class="sec"><h2>${head}</h2>${under ? html`<p>${under}</p>` : ''}
+  const [head, under] = headline(A), q = optionsOf(A).find(o => o.label && isOpen(A, o));
+  return html`${q ? chooser(A, q) : ''}<div class="sec"><h2>${head}</h2>${under ? html`<p>${under}</p>` : ''}
 <div class="pp">${ps.map(p => html`<button data-iso="${p.id}" style="--c:${p.p.color}" aria-pressed="${!!iso && iso.id === p.id}" class="${iso && iso.id !== p.id ? 'off' : ''}"><i></i><span><b>${p.p.n}</b><small>${p.steps.filter(s => s.done).length} of ${p.steps.length} done</small></span></button>`)}</div>
 ${iso ? html`<div class="one" style="--c:${iso.p.color}"><h3>${iso.p.n}</h3><p>${line(iso)}</p>${iso.p.note ? html`<p>${iso.p.note}</p>` : ''}${(iso.p.done || []).map(d => html`<div class="ck fixed"><i class="yes"></i><span>${d}</span></div>`)}${iso.steps.map(s => html`<label class="ck"><input type="checkbox" data-step="${iso.id}.${s.i}" ${s.done ? raw('checked') : ''} ${A.owner ? '' : raw('disabled')}><span>${s.n}<small>${s.done ? `${s.date ? day(s.date) : 'Done'}` : s.date ? `Planned ${day(s.date)}, ${T(s.min)}` : 'Not planned yet'}</small></span></label>`)}${A.owner && iso.steps.some(s => s.maybe) ? html`<div class="row"><button class="btn" data-drop="${iso.id}" data-v="${iso.off ? '' : 1}">${iso.off ? 'Ask again after all' : 'They refused it'}</button></div>` : ''}</div>` : html`<p class="hint">Tap a paper to see its stamps and tick them off.</p>`}
 <div class="dia" id="dia">${row}<div class="rw goal"><b>${A.plan.goal || 'Finished'}</b><span>${A.plan.goalNote || ''}</span></div></div></div>`;
@@ -304,7 +322,7 @@ export function staysOf(A) {
 export function stayView(A) {
   const s = searchOf(A), st = A.plan.stay, as = areasOf(A), a = as.find(x => x.n === s.area) || (s.area === 'map' ? null : as[0]), P = A.S.places, n = daysBetween(st.from, st.to), saved = staysOf(A);
   const times = t => list((st.offices || []).filter(o => t && t[o] != null).map(o => `${P[o].n} ${t[o]} min`));
-  return html`<div class="sec"><h2>Stay ${+st.from.slice(8)} to ${day(st.to).slice(4)}</h2>
+  return html`<div class="sec">${A.S.plan.stayNote ? html`<p class="tip first">${A.S.plan.stayNote}</p>` : ''}<h2>Stay ${+st.from.slice(8)} to ${day(st.to).slice(4)}</h2>
 <label class="sl">Most for all ${n} nights <output>${s.max ? money(s.max, A.plan.currency) : 'Any price'}</output><input type="range" min="1500" max="20000" step="250" value="${s.max || 20000}" data-max aria-label="Most for the whole stay"></label>
 <div class="chips">${TYPES.map(t => html`<button data-type="${t[0]}" aria-pressed="${s.type === t[0]}">${t[1]}</button>`)}</div>
 <div class="chips">${Object.keys(AM).map(k => html`<button data-am="${k}" aria-pressed="${s.am.includes(k)}">${AM[k][0]}</button>`)}<button data-flex aria-pressed="${s.flex}">Free cancellation</button></div>
@@ -326,15 +344,15 @@ ${saved.length ? html`<p class="hint">Airbnb does not say the exact address befo
 /* The next journey: while you stand at an office, that is the way on from there. */
 function nextRide(S) {
   const u = nextUp(S);
-  if (!u || !u.it || !['there', 'confirm'].includes(u.phase)) return u;
-  const d = S.days.find(x => x.date === S.now.date), it = d.items.slice(d.items.indexOf(u.it) + 1).find(x => !x.by && !['done', 'nothing', 'missed', 'notready'].includes(x.st));
+  if (!u || !u.it || !['there', 'confirm', 'call'].includes(u.phase)) return u;
+  const d = S.days.find(x => x.date === S.now.date), it = d.items.slice(d.items.indexOf(u.it) + 1).find(x => !x.by && !x.call && !['done', 'nothing', 'missed', 'notready'].includes(x.st));
   if (it) return { it, phase: 'before' };
   const tr = d.trips.find(x => x.pick && x.pick.arr > S.now.min);
   return tr ? { tr, phase: tr.leg && !tr.leg.here ? 'before' : 'train' } : null;
 }
 export function delaysView(A) {
   const S = A.S, l = A.live || {}, u = nextRide(S), leg = u && (u.it ? u.it.leg : u.tr.pick), al = [...(A.state.alerts || [])].reverse();
-  const fresh = l.ok ? ago(A.now() - l.ok) : null, stops = A.list.filter(e => e.it && !e.it.by && e.it.st !== 'done').map(e => e.it);
+  const fresh = l.ok ? ago(A.now() - l.ok) : null, stops = A.list.filter(e => e.it && !e.it.by && !e.it.call && e.it.st !== 'done').map(e => e.it);
   return html`<div class="sec"><h2>${A.offline ? 'No connection' : l.err && (!l.ok || A.now() - l.ok > 900000) ? 'Live times are not answering' : 'Watching your connections'}</h2>
 <p>${A.offline ? `Showing what was known ${A.saved ? ago(Date.now() - A.saved) : 'last time'}. Your taps are kept and sent later.` : fresh ? `Timetable checked ${fresh}. Delays show up on the day, from about an hour before you leave.` : 'Loading the timetable.'}</p>
 ${u && leg ? html`<div class="paper"><h3>${u.it ? `Next: ${S.places[u.it.place].n}` : `${u.tr.trip.n}`}</h3><div class="go">${u.phase === 'before' ? `Leave ${T(u.it ? u.it.dep : u.tr.leg.dep)}` : ''} ${badges(leg)}</div>${rides(leg).some(l => l.rt) ? html`<div class="slack ${rides(leg).some(l => lateOf(l) >= 3) ? 'warn' : 'ok'}">Live: ${rides(leg).some(l => lateOf(l) >= 1) ? list(rides(leg).filter(l => lateOf(l) >= 1).map(l => `${l.n} is ${lateOf(l)} min late`)) : 'everything on time'}</div>` : html`<div class="slack wk">By the timetable, no live signal yet</div>`}</div>` : ''}
@@ -377,10 +395,10 @@ export const forms = {
   },
   stops(A) {
     const P = A.plan.places;
-    return html`${top('Stops')}<p>Tap a stop to change its day, length or text.</p>${A.groups.map(g => html`<h3>${g.dates.length > 1 ? `${g.title}` : day(g.dates[0])}</h3><ul class="plans">${A.plan.visits.filter(v => g.dates.includes((A.state.pin && A.state.pin[v.id]) || v.days[0])).map(v => html`<li><button type="button" data-open="stop" data-id="${v.id}"><b>${P[v.at].n}</b><span>${v.what || ''}${v.spare ? '. Only if needed' : ''}${v.by ? '. ' + v.by : ''}${A.state.skip && A.state.skip[v.id] ? '. Taken out' : ''}</span></button></li>`)}</ul>`)}<footer><button type="button" class="btn p" data-open="stop">Add a stop</button></footer>`;
+    return html`${top('Stops')}<p>Tap a stop to change its day, length or text.</p>${optionsOf(A).filter(o => o.label && isOpen(A, o)).map(o => html`<p>${o.label}: <b>${shownOf(A, o).n}</b></p>`)}${A.groups.map(g => html`<h3>${g.dates.length > 1 ? `${g.title}` : day(g.dates[0])}</h3><ul class="plans">${A.S.plan.visits.filter(v => g.dates.includes((A.state.pin && A.state.pin[v.id]) || v.days[0])).map(v => html`<li><button type="button" data-open="stop" data-id="${v.id}"><b>${P[v.at].n}</b><span>${v.what || ''}${v.spare ? '. Only if needed' : ''}${v.by ? '. ' + v.by : ''}${A.state.skip && A.state.skip[v.id] ? '. Taken out' : ''}</span></button></li>`)}</ul>`)}<footer><button type="button" class="btn p" data-open="stop">Add a stop</button></footer>`;
   },
   stop(A, id) {
-    const v = id && A.plan.visits.find(v => v.id === id), P = v ? A.plan.places[v.at] : null, d = v ? (A.state.pin && A.state.pin[v.id]) || v.days[0] : A.day.dates[0], w = P && P.hours ? windows(P, d) : [];
+    const v = id && A.S.plan.visits.find(v => v.id === id), P = v ? A.plan.places[v.at] : null, d = v ? (A.state.pin && A.state.pin[v.id]) || v.days[0] : A.day.dates[0], w = P && P.hours ? windows(P, d) : [];
     return html`${top(v ? P.n : 'New stop')}${v ? '' : field('Name', html`<input name="name" required maxlength="60" placeholder="City library">`)}${v ? field('Name', html`<input name="name" required maxlength="60" value="${P.n}">`) : ''}${find(v ? 'Change the address' : 'Address')}<p class="chosen">${v ? P.a || '' : ''}</p><input type="hidden" name="ll" value="${P ? P.ll.join(',') : ''}"><input type="hidden" name="a" value="${P ? P.a || '' : ''}">
 <div class="two">${field('Day', html`<input name="day" type="date" required value="${d}">`)}${field('Minutes there', html`<input name="dur" type="number" min="0" max="1440" step="5" inputmode="numeric" value="${v ? v.dur ?? 30 : 30}">`)}</div><div class="two">${field('Open from', html`<input name="from" type="time" value="${w[0] ? T(w[0][0]) : ''}">`)}${field('Last entry', html`<input name="last" type="time" value="${w[0] ? T(w.at(-1)[1]) : ''}">`)}</div>${w.length > 1 ? html`<small>This place opens twice that day (${w.map(x => `${T(x[0])} to ${T(x[2])}`).join(', ')}). Leave the times alone to keep that.</small>` : html`<small>Leave the times empty if it does not matter.</small>`}
 ${field('What for', html`<input name="what" maxlength="120" value="${v ? v.what || '' : ''}">`)}${field('To do, one per line', html`<textarea name="do" rows="4">${v && v.do ? v.do.join('\n') : ''}</textarea>`)}${field('If it goes wrong', html`<input name="miss" maxlength="200" value="${v ? v.miss || '' : ''}">`)}

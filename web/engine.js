@@ -124,6 +124,16 @@ export function variants(plan, state) {
   return out;
 }
 
+/* Does something belong to this choice? { trip: 'a' } or { trip: ['a', 'b'] } */
+const fits = (opt, O) => !opt || Object.entries(opt).every(([k, c]) => (Array.isArray(c) ? c.includes(O[k]) : O[k] === c));
+/* `alt` holds other words or values for some choices: [{ opt, ...what differs }] */
+function altOf(x, O) { if (!x.alt) return x; const { alt, ...own } = x, { opt, ...other } = alt.find(a => fits(a.opt, O)) || {}; return { ...own, ...other }; }
+/* The plan as it reads under one set of choices */
+export function resolve(plan, O) {
+  const each = k => (plan[k] || []).filter(x => k === 'options' || fits(x.opt, O)).map(x => altOf(x, O));
+  return { ...altOf(plan, O), visits: each('visits'), trips: each('trips'), days: each('days'), papers: each('papers'), options: each('options') };
+}
+
 export function placesOf(plan, state) {
   const P = { ...plan.places };
   const s = state.stays && state.stay && state.stays[state.stay];
@@ -133,8 +143,9 @@ export function placesOf(plan, state) {
 
 export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, sim = {} } = {}) {
   const tz = plan.tz || 'Europe/Prague', now = nowMs == null ? null : local(nowMs, tz);
-  const P = placesOf(plan, state), O = opt || variants(plan, state)[0], vs = state.visits || {};
-  const visits = (plan.visits || []).filter(v => !v.opt || Object.entries(v.opt).every(([k, c]) => O[k] === c));
+  const O = opt || variants(plan, state)[0];
+  plan = resolve(plan, O);
+  const P = placesOf(plan, state), vs = state.visits || {}, visits = plan.visits;
   const index = new Map(visits.map((v, i) => [v.id, v.order ?? i]));
   const papers = plan.papers || [], stepName = (p, i) => `${p.id}.${i}`;
   const isPast = date => now && date < now.date, isToday = date => now && date === now.date;
@@ -166,16 +177,16 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
     const ps = clone(ps0), items = [];
     let pos = begin.pos, t = begin.t, score = 0, prevBy = null;
     for (const v of order) {
-      const pl = P[v.at], st = vs[v.id] || {}, it = { id: v.id, v, date, place: v.at, by: v.by || null, work: [] };
+      const pl = P[v.at], st = vs[v.id] || {}, it = { id: v.id, v, date, place: v.at, by: v.by || null, call: !!v.call, work: [] };
       items.push(it);
       if (st.done != null && st.d === date) {
         it.st = 'done'; it.end = st.done; it.start = st.arr != null ? st.arr : Math.max(0, st.done - (v.dur || 30));
         it.work = papers.flatMap(p => p.steps.flatMap((s, i) => { const g = (state.steps || {})[stepName(p, i)]; return g && g.v === v.id ? [{ p: p.id, i }] : []; }));
-        if (!v.by) { pos = v.at; t = st.done; }
+        if (!v.by && !v.call) { pos = v.at; t = st.done; }
         continue;
       }
       const twin = v.spare && items.find(i => i !== it && i.place === v.at && !i.v.spare);
-      const all = twin && !['ok', 'tight', 'done'].includes(twin.st) ? [] : waitingAt(v, ps),   // a second round needs a first one
+      const all = v.call || (twin && !['ok', 'tight', 'done'].includes(twin.st)) ? [] : waitingAt(v, ps),   // a second round needs a first one
          wins = windows(pl, date);
       const last = wins.length ? wins[wins.length - 1][1] : -1;
       const today = all.filter(c => !c.ready || c.ready.date < date || (c.ready.date === date && c.ready.min <= last));
@@ -189,7 +200,11 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
       if (!wins.length) { it.st = 'missed'; it.why = 'closed'; it.lost = today.length; continue; }
       const from = Math.max(v.from ? hm(v.from) : !pl.hours && t == null ? 540 : 0, ...today.filter(c => c.ready && c.ready.date === date).map(c => c.ready.min));
       const q = (sim.queue && sim.queue[v.id]) || 0, late = (sim.late && sim.late[v.id]) || 0;
-      if (v.by) {   // somebody else goes: a time, no journey
+      if (v.call) {   // a phone call: a time, no journey, and nothing changes hands
+        const w = wins.find(w => Math.max(w[0], from, isToday(date) ? now.min : 0) <= w[1]);
+        if (!w) { it.st = 'missed'; it.why = 'late'; continue; }
+        it.start = Math.max(w[0], from, v.at_time ? hm(v.at_time) : 0); it.end = it.start + (v.dur || 10); it.cut = w[1]; it.slack = w[1] - it.start; it.st = 'ok';
+      } else if (v.by) {   // somebody else goes: a time, no journey
         const w = wins.find(w => Math.max(w[0], from, v.at_time ? hm(v.at_time) : 0) <= w[1]);
         if (!w) { it.st = 'missed'; it.why = 'late'; continue; }
         it.start = Math.max(w[0], from, v.at_time ? hm(v.at_time) : 0, prevBy || 0); it.end = it.start + (v.dur || 30); prevBy = it.end; it.cut = w[1]; it.slack = w[1] - it.start; it.st = 'ok';
@@ -247,7 +262,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
     if (state.skip && state.skip[v.id]) continue;
     at[v.id] = d; (queue[d] ||= []).push(v);
   }
-  const trips = (plan.trips || []).filter(x => !x.opt || Object.entries(x.opt).every(([k, c]) => O[k] === c));
+  const trips = plan.trips;
   const dates = new Set([...Object.keys(queue), ...trips.map(x => x.date), ...(plan.days || []).flatMap(d => d.dates)]);
   const byDate = {}, order = [...dates].sort();
   let ps = start;
@@ -257,7 +272,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
     let begin = { pos: P[base] ? base : (queue[date] && queue[date][0] ? queue[date][0].at : null), t: null };
     for (const x of trips.filter(x => x.date === date && x.kind === 'in')) {
       const tr = pickTrip(x, date, null); out.trips.push(tr);
-      if (queue[date] && queue[date].some(v => !v.by)) begin = { pos: x.to, t: tr.pick ? tr.pick.arr : null };
+      if (queue[date] && queue[date].some(v => !v.by && !v.call)) begin = { pos: x.to, t: tr.pick ? tr.pick.arr : null };
     }
     const list = (queue[date] || []).slice().sort((a, b) => index.get(a.id) - index.get(b.id));
     const done = list.filter(v => (vs[v.id] || {}).done != null).sort((a, b) => vs[a.id].done - vs[b.id].done);
@@ -293,7 +308,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
     out.end = best.t; out.pos = best.pos;
     // the train home leaves from wherever the day ends, on the last of its days that still has a visit
     for (const x of trips.filter(x => x.kind === 'home')) {
-      const mine = d => (queue[d] || []).some(v => !v.by && !(state.skip && state.skip[v.id]));
+      const mine = d => (queue[d] || []).some(v => !v.by && !v.call && !(state.skip && state.skip[v.id]));
       const goes = [...(x.dates || [x.date])].reverse().find(mine) || x.date;
       if (goes !== date) continue;
       const need = best.t == null ? null : { from: best.pos, t: best.t };
@@ -326,7 +341,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
   });
   const days = Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1));
   for (const d of days) d.shown = d.items.filter(i => i.st !== 'nothing' && !(i.st === 'notready' && !i.to && !(state.pin && state.pin[i.id])));
-  return { days, papers: outPapers, moves, places: P, opt: O, now };
+  return { days, papers: outPapers, moves, places: P, opt: O, now, plan };
 }
 
 /* The one thing to do next, for the top of the screen and for reminders. */
@@ -336,6 +351,10 @@ export function nextUp(S) {
   if (!d) return null;
   for (const it of d.items) {
     if (it.by || it.st === 'done' || it.st === 'nothing' || it.st === 'missed' || it.st === 'notready') continue;
+    if (it.call) {   // until the line closes, unless it is time to go somewhere
+      if (min <= it.cut && !d.items.some(x => !x.by && !x.call && ['ok', 'tight'].includes(x.st) && x.end > min && x.dep - min <= 20)) return { it, phase: 'call', in: it.start - min };
+      continue;
+    }
     if (min < it.dep) return { it, phase: 'before', in: it.dep - min };
     if (!it.arrived && min < it.arr) return { it, phase: 'going', in: it.arr - min };
     return { it, phase: it.confirm ? 'confirm' : 'there', in: it.end - min };
@@ -426,6 +445,18 @@ export function checkPlan(p) {
     if (!p.places[v.at]) bad(`Stop "${v.id}" points to a place that does not exist: ${v.at}`);
     if (!Array.isArray(v.days) || !v.days.length || !v.days.every(isDate)) bad(`Stop "${v.id}" needs at least one day like 2026-12-28.`);
     if (v.dur != null && !(v.dur >= 0 && v.dur <= 1440)) bad(`Stop "${v.id}" has an impossible length.`);
+  }
+  const asked = new Map((p.options || []).map(o => [o.id, new Set((o.choices || []).map(c => c.id))]));
+  const okOpt = (opt, who) => { for (const [k, c] of Object.entries(opt || {})) for (const one of [c].flat()) if (!asked.has(k) || !asked.get(k).has(one)) bad(`${who} belongs to a choice that does not exist: ${k} ${one}`); };
+  for (const [x, who] of [[p, 'The plan'], ...(p.visits || []).map(v => [v, `Stop "${v.id}"`]), ...(p.trips || []).map(t => [t, `Journey "${t.id}"`]), ...(p.days || []).map(d => [d, `Day "${d.title || d.id}"`]), ...(p.papers || []).map(x => [x, `Paper "${x.n}"`]), ...(p.options || []).map(o => [o, `Choice "${o.q}"`])]) {
+    okOpt(x.opt, who);
+    if (x.alt != null && !Array.isArray(x.alt)) bad(`${who}: "alt" must be a list.`);
+    for (const a of x.alt || []) {
+      if (!a || !a.opt) bad(`${who}: every "alt" must say which choice it is for.`);
+      okOpt(a.opt, who);
+      if (a.steps && (a.steps.length !== x.steps.length || a.steps.some((s, i) => s.at !== x.steps[i].at))) bad(`${who}: another choice may not change the order of its steps.`);
+      if (a.at || a.days || a.id) bad(`${who}: another choice may not change its place, days or id. Make a second one instead.`);
+    }
   }
   for (const x of p.papers || []) {
     if (!x.id || !x.n || !Array.isArray(x.steps)) bad('Every paper needs an id, a name and steps.');

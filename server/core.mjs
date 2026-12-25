@@ -100,6 +100,7 @@ export function createCore({ store, transit, push, now = Date.now, log = () => {
       if (leg && !leg.est && once(`leave ${id2} ${today}`)) { note(id, 'clock', [{ c: 'ok', t: `${legLine(leg)}. To ${to}.` }], { kind: 'leave', title: `Leave at ${T(dep)}` }); return true; }
     }
     if (n.phase === 'train' && n.in <= 45 && n.in > 0 && once(`train ${n.tr.id} ${today}`)) { note(id, 'clock', [{ c: 'ok', t: `${n.tr.pick.n} at ${T(n.tr.pick.dep)}${n.tr.pick.legs.find(l => l.trk) ? ', platform ' + n.tr.pick.legs.find(l => l.trk).trk : ''}, arrives ${T(n.tr.pick.arr)}.` }], { kind: 'leave', title: n.tr.trip.n || 'Your train' }); return true; }
+    if (n.phase === 'call' && n.in <= 0 && n.in > -30 && once(`call ${n.it.id} ${today}`)) { const p = P[n.it.place]; note(id, 'clock', [{ c: 'ok', t: [p.tel, n.it.v.what].filter(Boolean).join('. ') }], { kind: 'leave', title: `Call: ${p.n}` }); return true; }
     if (n.phase === 'confirm' && once(`confirm ${n.it.id} ${today}`)) { note(id, 'clock', [{ c: 'warn', t: 'Tap Done, or say how much longer it takes, and the rest of the day follows.' }], { kind: 'ask', title: `Finished at ${P[n.it.place].n}?` }); return true; }
     return false;
   }

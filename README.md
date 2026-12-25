@@ -52,6 +52,15 @@ Opening hours are written `"08:00-11:45-12:00"`: opens, last entry, closes. `hou
 one date, and an empty list means closed. `hours.notes` adds a remark to a date, `hours.margin: true` says the last
 entry is your own caution and not the office's rule, and `web` links to the page the hours came from.
 
+A plan can hold several versions of itself until you decide. `options` lists the questions, each with its `choices`.
+A stop, journey, day or paper with `"opt": { "trip": "wed" }` appears only with that choice, and
+`{ "trip": ["visit", "call"] }` with either of them. `alt` changes the words for some choices without a second copy:
+`"alt": [{ "opt": { "trip": "wed" }, "title": "All in one day" }]`. On a question, `dates` says on which days the
+switch shows, and `compare` adds a small table: `["Nights", "3", "3", "none"]`, one value per choice. Reminders follow the
+first choice until you decide.
+
+A stop with `"call": true` is a phone call: it has a time and a Call button, and no journey.
+
 ## Where the data comes from
 
 - Journeys and live times: [Transitous](https://transitous.org/), from [these sources](https://transitous.org/sources/).

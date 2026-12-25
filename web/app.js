@@ -80,7 +80,7 @@ function think() {
   const ms = A.now(), opt = { ...variants(A.plan, A.state)[0], ...A.preview };
   A.trying = Object.values(A.sim.queue).some(Boolean) || Object.values(A.sim.late).some(Boolean);
   A.S = solve(A.plan, A.state, A.legs, ms, { opt, sim: A.sim });
-  A.groups = V.groups(A.plan, A.S);
+  A.groups = V.groups(A.S.plan, A.S);
   const today = local(ms, A.plan.tz).date;
   if (!picked || !A.day) A.day = A.groups.find(g => g.dates.includes(today)) || A.groups.find(g => g.dates.at(-1) >= today) || A.groups.at(-1);
   else A.day = A.groups.find(g => g.id === A.day.id) || A.groups[0];
@@ -152,9 +152,9 @@ function center() { const c = $('.cards'), e = c && c.children[A.act]; if (e && 
 // ---- the map
 function draw(fit) {
   if (!map || !A.S) return;
-  const P = A.S.places, legs = [], pins = [], stops = A.list.filter(e => e.it && !e.it.by), pts = [];
+  const P = A.S.places, legs = [], pins = [], stops = A.list.filter(e => e.it && !e.it.by && !e.it.call), pts = [];
   const add = (leg, on, k) => { for (const l of (leg && leg.legs) || []) { const p = decode(l.p); if (p.length < 2 || (l.m === 'walk' && l.d < 90)) continue; const [c, d] = V.lineColor(l); legs.push({ pts: p, color: c, dark: d, walk: l.m === 'walk', on }); if (on) { pts.push(...p.filter((_, i) => i % 5 === 0 || i === p.length - 1)); if (l.m !== 'walk' && k[0] !== 't') pins.push({ id: `b${k}-${l.dep}-${l.n}`, ll: p[0], cls: 'board', html: String(V.html`<i class="${l.n === 'B' && l.m === 'metro' ? 'dk' : ''}" style="background:${c}">${l.n}</i>`), z: 2 }); } } };
-  const base = P[A.plan.base || 'stay'];
+  const base = P[A.S.plan.base || 'stay'];
   if (A.tab === 'stay' && A.plan.stay) {
     for (const o of A.plan.stay.offices || []) pins.push({ id: 'o' + o, ll: P[o].ll, cls: 'dot', html: String(V.html`<i></i>${wide() ? V.html`<b>${P[o].n}</b>` : ''}`), label: P[o].n, z: 1 });
     const s = V.searchOf(A), as = V.areasOf(A);
@@ -311,7 +311,7 @@ document.addEventListener('click', async e => {
   else if (d.ready) { const it = cur(), keys = (it.work.length ? it.work : it.waits || []).map(w => `${w.p}.${w.i}`); A.panel = ''; tap({ op: 'ready', keys, at: d.ready }); told(); }
   else if (d.trip) tap({ op: 'trip', id: d.trip, dep: d.dep });
   else if (d.preview) { A.preview[d.preview] = d.v; A.act = 0; refresh(true); }
-  else if (d.opt) { A.preview = {}; A.act = 0; tap({ op: 'opt', k: d.opt, v: d.v || null }); if (d.v) toast('Decided. You can change it here any time.'); }
+  else if (d.opt) { A.preview = {}; A.act = 0; tap({ op: 'opt', k: d.opt, v: d.v || null }); toast(d.v ? 'Decided. You can change it here any time.' : 'Not decided yet. All choices are back.'); }
   else if (d.copy) copy(d.copy, b);
   else if (d.speak) speak(d.speak);
   else if (d.here) { b.disabled = true; try { const ll = await where(); A.me = ll; tap({ op: 'visit', id: d.here, do: 'here', ll }); toast('Looking for a route from where you are'); } catch (x) { toast(x.message); } b.disabled = false; }
