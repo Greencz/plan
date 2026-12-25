@@ -246,7 +246,7 @@ form.addEventListener('submit', async e => {
       if (val('to') < val('from')) return wrong('The last day is before the first one.');
       const days = []; for (let d = val('from'), i = 0; d <= val('to') && i < 31; i++) { days.push({ id: 'd' + d, title: '', dates: [d] }); d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10); }
       const r = await api('plans', { method: 'POST', body: { v: 1, title: val('title'), tz: val('tz') || Intl.DateTimeFormat().resolvedOptions().timeZone, base: 'base', center: ll, places: { base: { n: val('place') || 'Start', ll } }, days: days.map(d => ({ ...d, title: V.day(d.dates[0]) })), papers: [], trips: [], visits: [] } });
-      await loadPlans(); dlg.close(); A.tab = 'route'; await openPlan(r.id); map && map.forget(); refresh(true); return;
+      await loadPlans(); dlg.close(); A.tab = 'route'; await openPlan(r.id); map && map.forget(); size('peek'); refresh(true); return;
     } else if (k === 'json') { let p; try { p = JSON.parse(form.elements.json.value); } catch (x) { return wrong('This is not valid text: ' + x.message); } await savePlan({ ...p, id: A.plan.id }); }
     else if (k === 'stop') {
       if (!ll) return wrong('Search for the address and tap it in the list.');
@@ -259,6 +259,8 @@ form.addEventListener('submit', async e => {
       if (!old) v.days = [d]; else if (d !== was) v.days = [d, ...v.days.filter(x => x > d)];
       const f = form.elements.from, l = form.elements.last;
       if (f.value !== f.defaultValue || l.value !== l.defaultValue || (d !== was && f.value && !P.hours)) { P.hours ||= { dates: {} }; P.hours.dates ||= {}; if (f.value && l.value) P.hours.dates[d] = [`${f.value}-${l.value}`]; else if (!f.value && !l.value) delete P.hours.dates[d]; else return wrong('Give both times, or neither.'); if (!Object.keys(P.hours.dates).length && !P.hours.week) delete P.hours; }
+      // no opening hours: a stop added for today starts from now, any other day from the morning
+      if (!P.hours && (!old || (old.always && d !== was))) { const n = local(A.now(), A.plan.tz); if (n.date === d) v.from = T(Math.min(1435, Math.ceil(n.min / 5) * 5)); else delete v.from; }
       Object.assign(v, { dur: +val('dur') || 0, what: val('what'), do: lines, miss: val('miss') });
       if (!old) p.visits.push(v);
       await savePlan(p);

@@ -187,7 +187,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
         continue;
       }
       if (!wins.length) { it.st = 'missed'; it.why = 'closed'; it.lost = today.length; continue; }
-      const from = Math.max(v.from ? hm(v.from) : 0, ...today.filter(c => c.ready && c.ready.date === date).map(c => c.ready.min));
+      const from = Math.max(v.from ? hm(v.from) : !pl.hours && t == null ? 540 : 0, ...today.filter(c => c.ready && c.ready.date === date).map(c => c.ready.min));
       const q = (sim.queue && sim.queue[v.id]) || 0, late = (sim.late && sim.late[v.id]) || 0;
       if (v.by) {   // somebody else goes: a time, no journey
         const w = wins.find(w => Math.max(w[0], from, v.at_time ? hm(v.at_time) : 0) <= w[1]);

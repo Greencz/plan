@@ -127,3 +127,8 @@ test('a long walk is not offered just because later trams are not loaded yet', (
   assert.equal(go([tram(520), tram(605)], walk, 600).legs[0].m, 'tram'); assert.equal(go([], walk, 600).legs[0].m, 'walk', 'no trams at all: walk');
   assert.equal(go([tram(520)], { ...walk, dur: 15 }, 600).legs[0].m, 'walk', 'a short walk needs no tram');
 });
+test('a first stop without opening hours starts in the morning, not at midnight', () => {
+  const plan = { v: 1, id: 'x', title: 'X', tz: 'Europe/Prague', base: 'base', center: [16.6, 49.2], places: { base: { n: 'Start', ll: [16.6, 49.2] }, lib: { n: 'Library', ll: [16.62, 49.21] } }, days: [{ id: 'd', title: 'D', dates: [MON] }], papers: [], trips: [], visits: [{ id: 'a', at: 'lib', days: [MON], always: true, dur: 30 }] };
+  assert.equal(T(solve(plan, {}, {}).days[0].items[0].start), '09:00');
+  plan.visits[0].from = '14:05'; const late = solve(plan, {}, {}, at(MON, '14:00')).days[0].items[0]; assert.ok(late.start >= 845 && late.st === 'ok' && !late.confirm, 'the form gives a stop added this afternoon a start from now');
+});

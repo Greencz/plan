@@ -143,7 +143,7 @@ function panel(A, it) {
 
 export function detail(A) {
   const e = A.list[A.act];
-  if (!e) return html`<div class="sec"><h2>${A.day.title}</h2><p>${A.day.sum || 'Nothing planned.'}</p></div>`;
+  if (!e) return html`<div class="sec"><h2>${A.day.title}</h2><p>${A.day.sum || 'Nothing planned.'}</p>${A.owner && A.plan.id ? html`<div class="row"><button class="btn p" data-open="stop">Add a stop</button></div>` : ''}</div>`;
   return e.tr ? tripDetail(A, e.tr) : stopDetail(A, e.it);
 }
 function tripDetail(A, t) {
@@ -330,7 +330,7 @@ export const forms = {
   },
   plan(A) {
     const t = A.S.now ? A.S.now.date : new Date().toISOString().slice(0, 10);
-    return html`${top('New plan')}${field('Name', html`<input name="title" required maxlength="60" placeholder="Fayoum weekend">`)}<div class="two">${field('From', html`<input name="from" type="date" required value="${t}">`)}${field('To', html`<input name="to" type="date" required value="${addDays(t, 1)}">`)}</div>${find('Where do you start each day?')}<input type="hidden" name="ll"><input type="hidden" name="place"><input type="hidden" name="tz"><p class="err" hidden></p><footer><button class="btn p">Create</button></footer>`;
+    return html`${top('New plan')}${field('Name', html`<input name="title" required maxlength="60" placeholder="Weekend by the lake">`)}<div class="two">${field('From', html`<input name="from" type="date" required value="${t}">`)}${field('To', html`<input name="to" type="date" required value="${addDays(t, 1)}">`)}</div>${find('Where do you start each day?')}<input type="hidden" name="ll"><input type="hidden" name="place"><input type="hidden" name="tz"><p class="err" hidden></p><footer><button class="btn p">Create</button></footer>`;
   },
   stops(A) {
     const P = A.plan.places;
