@@ -415,6 +415,7 @@ export function checkPlan(p) {
     if (!x || typeof x.n !== 'string' || !x.n) bad(`Place "${k}" needs a name.`);
     if (!Array.isArray(x.ll) || x.ll.length !== 2 || !x.ll.every(Number.isFinite) || Math.abs(x.ll[0]) > 180 || Math.abs(x.ll[1]) > 85) bad(`Place "${x.n}" needs a position [longitude, latitude].`);
     for (const list of [...Object.values((x.hours && x.hours.week) || {}), ...Object.values((x.hours && x.hours.dates) || {})]) if (!Array.isArray(list) || !list.every(okSpan)) bad(`Opening hours of "${x.n}" must look like "08:00-11:45".`);
+    if (x.web != null && !/^https:\/\/[^\s"<>]+$/.test(x.web)) bad(`The web page of "${x.n}" must start with https://.`);
   }
   const ids = new Set();
   if (!Array.isArray(p.visits)) bad('The plan needs a list of stops.');

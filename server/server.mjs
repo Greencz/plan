@@ -115,6 +115,8 @@ export function createApp({ dataDir, password, now = Date.now, delay = 400, log 
     if (p === '/health') return text(req, res, 200, 'ok');
     const planOf = v => (/^[a-z0-9-]{1,61}$/.test(v || '') ? v : '');
 
+    // Cloudflare says how the visitor came. Without encryption the password would travel in the open, so nothing is served.
+    if (/"scheme":"http"/.test(req.headers['cf-visitor'] || '') && /^[\w.-]+$/.test(req.headers.host || '')) return go(req, res, `https://${req.headers.host}${get ? url.pathname + url.search : '/login'}`);
     if (p === '/login') {
       if (get) return who(req).owner ? go(req, res, './') : html(req, res, 200, loginPage('', planOf(url.searchParams.get('plan'))));
       if (req.method !== 'POST') return text(req, res, 405, 'method not allowed');

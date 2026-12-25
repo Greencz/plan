@@ -2,6 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { listen } from '../server/server.mjs';
 import { makeKeys, vapid, goodEndpoint, createPush } from '../server/push.mjs';
@@ -88,4 +89,11 @@ test('no notification without news', async () => { const r = rig(); await r.sett
 test('notifications are signed with the real time, even while another day is acted out', async () => {
   let auth; const p = createPush({ settings: {}, save() {}, now: () => Date.now() + 5 * 86400000, fetcher: async (u, o) => { auth = o.headers.Authorization; return { ok: true, status: 201 }; } }); p.add('https://fcm.googleapis.com/fcm/send/live'); await p.send();
   const { exp } = JSON.parse(Buffer.from(auth.match(/t=[^.]+\.([^.]+)\./)[1], 'base64url')); assert.ok(exp * 1000 > Date.now() && exp * 1000 < Date.now() + 86400000, 'push services refuse more than a day ahead');
+});
+test('a visitor without encryption is sent to https before any page or password', async () => {
+  const via = (scheme, p, o = {}) => new Promise((ok, no) => { const u = new URL(url), r = http.request({ host: u.hostname, port: u.port, path: p, method: o.method || 'GET', headers: { host: 'plan.example.org', 'cf-visitor': `{"scheme":"${scheme}"}` } }, x => { x.resume(); ok([x.statusCode, x.headers.location]); }); r.on('error', no); r.end(); });
+  assert.deepEqual(await via('http', '/login?plan=example'), [303, 'https://plan.example.org/login?plan=example']);
+  assert.deepEqual(await via('http', '/login', { method: 'POST' }), [303, 'https://plan.example.org/login']);
+  assert.equal((await via('https', '/login'))[0], 200);
+  assert.equal((await get('/login')).status, 200);
 });

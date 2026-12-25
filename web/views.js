@@ -69,6 +69,47 @@ function goLine(it) {
   if (it.leg.here) return html`<div class="go"><span class="wk">You are already there</span></div>`;
   return html`<div class="go">Leave ${T(it.dep)} ${badges(it.leg)} <span class="wk">${it.leg.est ? 'about ' : ''}${dur(it.arr - it.dep)}</span></div>`;
 }
+// ---- opening hours
+const ranges = w => w.map(x => `${T(x[0])}–${T(x[2])}`).join(', ');
+const allDay = w => w.length === 1 && w[0][0] === 0 && w[0][1] >= 1439;
+export const openOn = (P, date) => { const w = windows(P, date); return !P.hours || allDay(w) ? '' : w.length ? ranges(w) : 'Closed'; };
+function hoursLine(P, date) { const o = openOn(P, date); return o ? html`<div class="hrs">${o === 'Closed' ? 'Closed that day' : html`Open <b>${o}</b>`}</div>` : ''; }
+/* hours.margin: the last entry is the owner's own caution, not a rule of the office, so it is never shown as one. */
+/* One line per day. A place with hours for single dates only says nothing about the other days. Closed weekends are left out. */
+function hoursRows(P, from, to, mark) {
+  const h = P.hours, out = [];
+  for (let d = from; d <= to && out.length < 21; d = addDays(d, 1)) {
+    const own = h.dates && h.dates[d], w = openOn(P, d), usual = ((h.week || {})[dowOf(d)] || []).join();
+    if ((!h.week && !own) || (w === 'Closed' && !own && [0, 6].includes(dowOf(d)))) continue;
+    const note = (h.notes || {})[d] || (h.week && own && own.length && own.join() !== usual ? 'Special hours' : '');
+    out.push(html`<li class="${d === mark ? 'on' : ''}"><span>${day(d)}</span><div><b class="${w === 'Closed' ? 'no' : ''}">${w || 'Any time'}</b>${note ? html`<small>${note}</small>` : ''}</div></li>`);
+  }
+  return out.length ? html`<ul class="hours">${out}</ul>` : '';
+}
+function hoursBlock(A, key, from, to, mark) {
+  const P = A.S.places[key], h = P.hours; if (!h) return '';
+  const all = [...Object.values(h.week || {}), ...Object.values(h.dates || {})].flat().map(x => x.split('-')), gap = new Set(all.map(x => (x[2] ? hm(x[2]) - hm(x[1]) : 0))), g = gap.size === 1 ? [...gap][0] : 0;
+  return html`${h.for ? html`<h4>${h.for}</h4>` : ''}${hoursRows(P, from, to, mark)}${g && !h.margin ? html`<p class="hint">Last entry is ${g} minutes before closing.</p>` : ''}`;
+}
+const twins = (A, key) => { const P = A.S.places, base = P[key].same || key; return Object.keys(P).filter(k => P[k].hours && (k === base || P[k].same === base)); };
+const source = P => (P.web ? html`<div class="row">${link(P.web, 'Check on their page')}</div>` : '');
+function hoursOf(A, it) {
+  const P = A.S.places[it.place]; if (!openOn(P, it.date)) return '';
+  const mon = addDays(it.date, -((dowOf(it.date) + 6) % 7)), keys = twins(A, it.place).sort((a, b) => (b === it.place) - (a === it.place));
+  return html`<h3>Opening hours</h3>${keys.map(k => hoursBlock(A, k, mon, addDays(mon, 6), it.date))}${source(P)}`;
+}
+/* Every office of the plan with its hours on the days of the plan */
+export function hoursView(A) {
+  const S = A.S, dates = A.groups.flatMap(g => g.dates).sort(), seen = new Set(), rows = [];
+  for (const it of S.days.flatMap(d => d.items)) {
+    const P = S.places[it.place], base = P.same || it.place;
+    if (seen.has(base) || !openOn(P, it.date)) continue;
+    seen.add(base);
+    rows.push(html`<details class="ho"><summary><b>${P.n}</b><span>${day(it.date)}: ${openOn(P, it.date)}</span></summary><p>${S.places[base].a || P.a || ''}</p>${twins(A, base).map(k => hoursBlock(A, k, dates[0], dates.at(-1), ''))}${source(P)}</details>`);
+  }
+  return rows.length ? html`<h3>Opening hours</h3>${rows}` : '';
+}
+
 function status(A, it) {
   if (it.st === 'done') return html`<div class="slack ok">Done at ${T(it.end)}</div>`;
   if (it.to) return html`<div class="slack ${it.st === 'missed' ? 'bad' : 'warn'}">Moved to ${day(it.to)}</div>`;
@@ -78,7 +119,7 @@ function status(A, it) {
   if (it.by) return '';
   const w = windows(A.S.places[it.place], it.date);
   if (!w.length || (w[0][0] === 0 && w[0][1] >= 1439)) return '';
-  return html`<div class="slack ${it.st === 'tight' ? 'warn' : 'ok'}">${dur(it.slack)} to spare before ${T(it.cut)}</div>`;
+  return html`<div class="slack ${it.st === 'tight' ? 'warn' : 'ok'}">${dur(it.slack)} to spare${!A.S.places[it.place].hours.margin && w.some(x => x[1] === it.cut && x[2] > x[1]) ? `, last entry ${T(it.cut)}` : ` before ${T(it.cut)}`}</div>`;
 }
 function nowLine(A, e) {
   if (!A.isToday || !A.up) return '';
@@ -101,7 +142,7 @@ export function card(A, e, i) {
   }
   const it = e.it, P = A.S.places[it.place], big = it.st === 'missed' ? (it.to ? 'Moved' : 'Missed') : it.st === 'notready' ? 'Not yet' : T(it.start);
   return html`<div class="card${on ? ' on' : ''}"><button class="cb" data-card="${i}">${nowLine(A, e)}<div class="h"><span class="t ${it.st === 'missed' ? 'bad' : ''}">${big}</span><h3>${P.n}</h3></div>
-<p>${A.day.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what || ''}</p>${it.st === 'missed' || it.st === 'notready' ? '' : goLine(it)}${status(A, it)}</button>${nowActs(A, e)}</div>`;
+<p>${A.day.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what || ''}</p>${it.st === 'missed' || it.st === 'notready' ? '' : goLine(it)}${it.st === 'done' ? '' : hoursLine(P, it.date)}${status(A, it)}</button>${nowActs(A, e)}</div>`;
 }
 function legRows(leg) {
   return leg.legs.filter(l => l.arr - l.dep > 0 || l.m !== 'walk').map((l, i, all) => l.m === 'walk'
@@ -164,6 +205,7 @@ ${panel(A, it)}
 ${A.owner && !A.panel ? html`<div class="row">${done ? html`<button class="btn" data-do="reset">Not done after all</button>` : html`${it.st === 'missed' || it.st === 'notready' ? '' : html`<button class="btn ${it.confirm ? 'p' : ''}" data-panel="done">Done</button>`}${here && it.st !== 'missed' ? html`<button class="btn" data-panel="wait">Still waiting</button>` : ''}${collect ? html`<button class="btn" data-panel="notready">Not ready yet</button>` : ''}<button class="btn" data-panel="move">Another day</button>`}${it.to ? html`<button class="btn" data-keep="${it.id}" data-date="${it.date}">Keep it on ${day(it.date)}</button>` : ''}${it.st === 'missed' ? (v.offer || []).map(d => html`<button class="btn p" data-move="${d}">Go on ${day(d)}</button>`) : ''}</div>` : ''}
 ${it.st === 'missed' && v.miss ? html`<p class="tip">${v.miss}</p>` : ''}
 ${v.do && v.do.length ? html`<h3>To do</h3>${v.do.map((d, i) => check(`${v.id}-${i}`, fill(A, it, d), t[`${v.id}-${i}`], !A.owner))}` : ''}
+${done ? '' : hoursOf(A, it)}
 ${words && (words.cs || words.en) && !it.by ? html`<h3>Say this</h3><div class="say">${words.cs ? html`<q lang="cs">${words.cs}</q><small>${words.en}</small>` : html`<q lang="en">${words.en}</q><small>They answer in English.</small>`}</div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button>${words.cs ? html`<button class="btn" data-speak="${words.cs}">Hear it</button>` : ''}</div>` : ''}
 ${it.leg && !done ? html`<h3>How to get there</h3>${it.via ? html`<p>You have time to go back to your place first.</p>` : ''}${it.leg.legs.length ? html`<ol class="legs">${legRows(it.leg)}</ol>` : html`<p>${it.leg.here ? 'You are already at this address.' : `About ${dur(it.arr - it.dep)}. The exact connection is loading.`}</p>`}<div class="row">${io ? link(io, 'Open in IDOS') : ''}${from ? link(gmaps(from, P.ll), 'Google Maps') : ''}${here && A.owner ? html`<button class="btn" data-here="${it.id}">From where I am</button>` : ''}</div>` : ''}
 ${c ? html`<h3>Cost</h3><p>${money(c, A.plan.currency)}</p>` : ''}
@@ -307,6 +349,7 @@ export function moreView(A) {
   const c = (A.S.days || []).flatMap(d => d.items).filter(i => i.work.length && i.st !== 'missed').map(i => [i, cost(A, i)]).filter(x => x[1]), sum = c.reduce((n, x) => n + x[1], 0);
   const swap = html`<div class="seg">${[['', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(t => html`<button data-theme="${t[0]}" aria-pressed="${(A.theme || '') === t[0]}">${t[1]}</button>`)}</div>`;
   return html`<div class="sec">${A.owner ? html`<h2>Plans</h2><ul class="plans">${A.plans.map(p => html`<li><button data-plan="${p.id}" aria-pressed="${p.id === A.plan.id}"><b>${p.title}</b><span>${p.from ? (p.from === p.to ? day(p.from) : `${day(p.from)} to ${day(p.to)}`) : ''}, ${p.stops} ${p.stops === 1 ? 'stop' : 'stops'}</span></button></li>`)}</ul><div class="row"><button class="btn" data-open="plan">New plan</button><button class="btn p" data-open="stops">Edit stops</button></div>` : html`<h2>${A.plan.title}</h2><p>You are looking through a read-only link. Only the owner can change things.</p>`}
+${hoursView(A)}
 ${c.length ? html`<h3>Costs</h3><ul class="cost">${c.map(([i, n]) => html`<li><span>${day(i.date)}, ${A.S.places[i.place].n}</span><b>${money(n, A.plan.currency)}</b></li>`)}<li class="sum"><span>Together</span><b>${money(sum, A.plan.currency)}</b></li></ul>` : ''}${(A.plan.facts || []).map(f => html`<p class="hint">${f}</p>`)}
 ${A.owner ? html`<h3>Notifications</h3><p>${{ on: 'This phone gets a message when the plan changes and ten minutes before you leave.', off: 'Get a message when the plan changes and ten minutes before you leave.', denied: 'Your browser blocks notifications for this site. Allow them in its site settings.', none: 'This browser cannot show notifications here. On an iPhone, add the app to the home screen first.' }[A.push]}</p><div class="row">${A.push === 'off' ? html`<button class="btn p" data-push="on">Turn on</button>` : A.push === 'on' ? html`<button class="btn" data-push="test">Send a test</button><button class="btn" data-push="off">Turn off here</button>` : ''}</div>
 <label class="ck"><input type="checkbox" data-remind ${A.remind ? raw('checked') : ''}><span>Remind me when to leave</span></label>

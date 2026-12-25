@@ -48,6 +48,10 @@ Make one in the app with *More → New plan*, or write JSON and paste it there. 
 places with opening hours, visits with the days they may happen on, trips by train, papers and their steps, and the
 words to say at the counter.
 
+Opening hours are written `"08:00-11:45-12:00"`: opens, last entry, closes. `hours.dates` replaces a weekday's hours on
+one date, and an empty list means closed. `hours.notes` adds a remark to a date, `hours.margin: true` says the last
+entry is your own caution and not the office's rule, and `web` links to the page the hours came from.
+
 ## Where the data comes from
 
 - Journeys and live times: [Transitous](https://transitous.org/), from [these sources](https://transitous.org/sources/).

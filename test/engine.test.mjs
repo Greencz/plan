@@ -132,3 +132,7 @@ test('a first stop without opening hours starts in the morning, not at midnight'
   assert.equal(T(solve(plan, {}, {}).days[0].items[0].start), '09:00');
   plan.visits[0].from = '14:05'; const late = solve(plan, {}, {}, at(MON, '14:00')).days[0].items[0]; assert.ok(late.start >= 845 && late.st === 'ok' && !late.confirm, 'the form gives a stop added this afternoon a start from now');
 });
+test('a web page of a place must be https', () => {
+  const p = example(); p.places.hall.web = 'https://example.org/hours'; assert.ok(checkPlan(p));
+  p.places.hall.web = 'javascript:alert(1)'; assert.throws(() => checkPlan(p), /must start with https/);
+});
