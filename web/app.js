@@ -176,7 +176,7 @@ function draw(fit) {
   if (A.me) pins.push({ id: 'me', ll: A.me, cls: 'me', html: '<i></i>', z: 6 });
   map.legs(legs); map.pins(pins);
   if (!pts.length && A.plan.center) pts.push(A.plan.center);
-  if (fit) { const w = wide(), t = $('.top').getBoundingClientRect(); map.fit(pts, w ? { top: 130, bottom: 60, left: 520, right: 90 } : { top: t.bottom + 46, bottom: Math.min(A.h || 280, innerHeight * .56) + 66 + 62, left: 84, right: 92 }); }
+  if (fit) { const w = wide(), t = $('.top').getBoundingClientRect(); map.fit(pts, w ? { top: 156, bottom: 60, left: 520, right: 90 } : { top: t.bottom + 46, bottom: Math.min(A.h || 280, innerHeight * .56) + 66 + 62, left: 84, right: 92 }); }
 }
 function startMap() {
   const p = A.plan;
