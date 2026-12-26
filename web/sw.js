@@ -9,9 +9,15 @@ self.addEventListener('install', e => e.waitUntil((async () => {
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k.startsWith('shell-') && k !== SHELL) await caches.delete(k);
+  let update = false;
+  for (const k of await caches.keys()) if (k.startsWith('shell-') && k !== SHELL) update = await caches.delete(k) || update;
   await self.clients.claim();
+  if (!update) return;
+  // An open page still runs the old code, which may not understand the plan any more. One that answers looks after
+  // itself (see app.js), one that does not is opened again. Not awaited: a page waits for this worker to be ready.
+  await Promise.all((await self.clients.matchAll({ type: 'window' })).map(async w => { if (!(await answers(w))) w.navigate(w.url).catch(() => {}); }));
 })()));
+const answers = w => new Promise(yes => { const c = new MessageChannel(), end = v => { c.port1.close(); yes(v); }; c.port1.onmessage = () => end(true); setTimeout(() => end(false), 1500); w.postMessage('new version', [c.port2]); });
 
 const soon = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
 self.addEventListener('fetch', e => {

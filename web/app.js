@@ -387,7 +387,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) pull
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('A new version is ready', ['Reload', () => location.reload()]); });
-  navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'alerts' && A.plan) { A.tab = 'delays'; size('peek'); same.body = ''; } pull(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; if (performance.now() < 20000 && !document.querySelector('dialog[open]')) location.reload(); else toast('A new version is ready', ['Reload', () => location.reload()]); });
+  navigator.serviceWorker.addEventListener('message', e => { if (e.ports[0]) return e.ports[0].postMessage('ok'); if (e.data === 'alerts' && A.plan) { A.tab = 'delays'; size('peek'); same.body = ''; } pull(); });
 }
 window.planApp = A;
