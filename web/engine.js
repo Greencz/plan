@@ -177,7 +177,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
     const ps = clone(ps0), items = [];
     let pos = begin.pos, t = begin.t, score = 0, prevBy = null;
     for (const v of order) {
-      const pl = P[v.at], st = vs[v.id] || {}, it = { id: v.id, v, date, place: v.at, by: v.by || null, call: !!v.call, work: [] };
+      const pl = P[v.at], st = vs[v.id] || {}, it = { id: v.id, v, date, place: v.at, by: v.by || null, call: v.call || false, work: [] };
       items.push(it);
       if (st.done != null && st.d === date) {
         it.st = 'done'; it.end = st.done; it.start = st.arr != null ? st.arr : Math.max(0, st.done - (v.dur || 30));
@@ -185,12 +185,14 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
         if (!v.by && !v.call) { pos = v.at; t = st.done; }
         continue;
       }
+      // papers ticked as collected today: that is where you are now
+      for (const p of isToday(date) ? papers : []) p.steps.forEach((s, i) => { const g = (state.steps || {})[stepName(p, i)]; if (s.k === 'out' && g && !g.v && g.d === date && g.t > (t ?? 0)) { pos = s.at; t = g.t; } });
       const twin = v.spare && items.find(i => i !== it && i.place === v.at && !i.v.spare);
       const all = v.call || (twin && !['ok', 'tight', 'done'].includes(twin.st)) ? [] : waitingAt(v, ps),   // a second round needs a first one
-         wins = windows(pl, date);
+         wins = v.call === 'mail' ? [[0, 1439]] : windows(pl, date);   // an email needs no opening hours
       const last = wins.length ? wins[wins.length - 1][1] : -1;
       const today = all.filter(c => !c.ready || c.ready.date < date || (c.ready.date === date && c.ready.min <= last));
-      if (!v.ask && !v.always && papers.length && !today.length) {
+      if (!v.ask && !v.always && !v.call && papers.length && !today.length) {
         // nothing to bring. "notready" when something will be, later on
         it.st = all.length && all.some(c => c.ready && c.ready.date > date) ? 'notready' : 'nothing';
         it.waits = all.map(c => ({ p: c.p.id, i: c.i, ready: c.ready }));
@@ -198,7 +200,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
         continue;
       }
       if (!wins.length) { it.st = 'missed'; it.why = 'closed'; it.lost = today.length; continue; }
-      const from = Math.max(v.from ? hm(v.from) : !pl.hours && t == null ? 540 : 0, ...today.filter(c => c.ready && c.ready.date === date).map(c => c.ready.min));
+      const from = Math.max(v.from ? hm(v.from) : v.call === 'mail' || (!pl.hours && t == null) ? 540 : 0, ...today.filter(c => c.ready && c.ready.date === date).map(c => c.ready.min));
       const q = (sim.queue && sim.queue[v.id]) || 0, late = (sim.late && sim.late[v.id]) || 0;
       if (v.call) {   // a phone call: a time, no journey, and nothing changes hands
         const w = wins.find(w => Math.max(w[0], from, isToday(date) ? now.min : 0) <= w[1]);
@@ -258,7 +260,8 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
   // ---- which day each visit is on
   const at = {}, moves = [], queue = {};
   for (const v of visits) {
-    const st = vs[v.id] || {}, d = st.done != null && st.d ? st.d : (state.pin && state.pin[v.id]) || v.days[0];
+    const st = vs[v.id] || {}; let d = st.done != null && st.d ? st.d : (state.pin && state.pin[v.id]) || v.days[0];
+    if (v.call && st.done == null && isPast(d)) d = v.days.find(x => !isPast(x) && (v.call === 'mail' || isOpenDay(P[v.at], x))) || d;   // not sent or not called yet: still to do today
     if (state.skip && state.skip[v.id]) continue;
     at[v.id] = d; (queue[d] ||= []).push(v);
   }
@@ -444,6 +447,7 @@ export function checkPlan(p) {
     ids.add(v.id);
     if (!p.places[v.at]) bad(`Stop "${v.id}" points to a place that does not exist: ${v.at}`);
     if (!Array.isArray(v.days) || !v.days.length || !v.days.every(isDate)) bad(`Stop "${v.id}" needs at least one day like 2026-12-28.`);
+    if (v.call === 'mail' && !(p.places[v.at].mail && v.say && v.say[0] && (v.say[0].cs || v.say[0].en))) bad(`Email "${v.id}" needs an address on its place and a text in "say".`);
     if (v.dur != null && !(v.dur >= 0 && v.dur <= 1440)) bad(`Stop "${v.id}" has an impossible length.`);
   }
   const asked = new Map((p.options || []).map(o => [o.id, new Set((o.choices || []).map(c => c.id))]));

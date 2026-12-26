@@ -60,6 +60,8 @@ switch shows, and `compare` adds a small table: `["Nights", "3", "3", "none"]`, 
 first choice until you decide.
 
 A stop with `"call": true` is a phone call: it has a time and a Call button, and no journey.
+With `"call": "mail"` it is an email instead, with a `subject`, the text in `say`, and a button that opens it in your mail
+app. Both stay on today's list until you tap Done.
 
 ## Where the data comes from
 

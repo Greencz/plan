@@ -52,7 +52,7 @@ export function chip(A) {
   if (v.c === 'bad' || v.c === 'warn') return v;
   const n = A.isToday && nextUp(A.S);
   if (n && n.phase === 'before' && n.in < 600) return { c: 'ok', t: n.in < 1 ? 'Leave now' : `Leave in ${dur(n.in)}` };
-  if (n && n.phase === 'call' && n.in < 600) return { c: 'ok', t: n.in < 1 ? `Call: ${A.S.places[n.it.place].n}` : `Call in ${dur(n.in)}` };
+  if (n && n.phase === 'call' && n.in < 600) return { c: 'ok', t: n.in < 1 || n.it.call === 'mail' ? `${reach(n.it)}: ${A.S.places[n.it.place].n}` : `${reach(n.it)} in ${dur(n.in)}` };
   if (n && n.phase === 'train') return { c: 'ok', t: `${n.tr.pick.n} in ${dur(n.in)}` };
   return v.t ? v : { c: '', t: A.day.title };
 }
@@ -64,8 +64,9 @@ const sure = (A, it) => it.work.filter(w => { const p = paperOf(A, w.p); return 
 const cost = (A, it) => (it.v.cost != null ? it.v.cost : (A.S.places[it.place].fee || 0) * sure(A, it).length);
 const fill = (A, it, s) => s.replace('{papers}', list(sure(A, it).map(w => 'the ' + (paperOf(A, w.p).the || paperOf(A, w.p).n.toLowerCase()))) || 'the papers').replace('{cost}', money(cost(A, it), A.plan.currency)).replace('{n}', it.work.length);
 
+const reach = it => (it.call === 'mail' ? 'Email' : 'Call');
 function goLine(it) {
-  if (it.call) return html`<div class="go"><span class="wk">By phone, no trip</span></div>`;
+  if (it.call) return html`<div class="go"><span class="wk">By ${it.call === 'mail' ? 'email' : 'phone'}, no trip</span></div>`;
   if (it.by) return html`<div class="go"><span class="wk">Done by: ${it.by}</span></div>`;
   if (!it.leg || it.st === 'done') return '';
   if (it.leg.here) return html`<div class="go"><span class="wk">You are already there</span></div>`;
@@ -127,12 +128,15 @@ function nowLine(A, e) {
   if (!A.isToday || !A.up) return '';
   const u = A.up;
   if (!((u.it && e.it && u.it.id === e.it.id) || (u.tr && e.tr && u.tr.id === e.tr.id))) return '';
-  const t = { before: u.in < 1 ? 'Leave now' : `Leave in ${dur(u.in)}`, going: `On the way, there in ${dur(u.in)}`, there: `You are here, about ${dur(u.in)} more`, confirm: 'Finished here?', call: u.in < 1 ? 'Call now' : `Call in ${dur(u.in)}`, train: `Leaves in ${dur(u.in)}`, aboard: `On board, there in ${dur(u.in)}` }[u.phase];
+  const t = { before: u.in < 1 ? 'Leave now' : `Leave in ${dur(u.in)}`, going: `On the way, there in ${dur(u.in)}`, there: `You are here, about ${dur(u.in)} more`, confirm: 'Finished here?', call: u.it && u.it.call === 'mail' ? 'To send today' : u.in < 1 ? 'Call now' : `Call in ${dur(u.in)}`, train: `Leaves in ${dur(u.in)}`, aboard: `On board, there in ${dur(u.in)}` }[u.phase];
   return html`<div class="now ${u.phase}">${t}</div>`;
 }
 const dial = P => P.tel && html`<a class="btn p" href="tel:${P.tel.replace(/ /g, '')}">Call ${P.tel.replace('+420 ', '')}</a>`;
+const letter = it => (it.v.say && it.v.say[0]) || {};
+const write = (it, P) => html`<a class="btn p" href="mailto:${P.mail}?subject=${encodeURIComponent(it.v.subject || '')}&amp;body=${encodeURIComponent((letter(it).cs || letter(it).en || '').replace(/\n/g, '\r\n'))}">Write the email</a>`;
+const contact = (it, P) => (it.call === 'mail' ? write(it, P) : dial(P));
 function nowActs(A, e) {
-  if (e.it && e.it.call) return ['done', 'missed'].includes(e.it.st) ? '' : html`<div class="acts">${dial(A.S.places[e.it.place])}</div>`;
+  if (e.it && e.it.call) return ['done', 'missed'].includes(e.it.st) ? '' : html`<div class="acts">${contact(e.it, A.S.places[e.it.place])}</div>`;
   if (!A.owner || !e.it || e.it.by || !A.isToday || !A.up || !A.up.it || A.up.it.id !== e.it.id) return '';
   const p = A.up.phase;
   return html`<div class="acts">${p === 'before' ? html`<button class="btn" data-panel="leave">Leaving later</button><button class="btn" data-do="arrive">I am there</button>` : p === 'going' ? html`<button class="btn" data-panel="leave">I missed it</button><button class="btn p" data-do="arrive">I am there</button>` : html`<button class="btn" data-panel="wait">Still waiting</button><button class="btn p" data-panel="done">Done here</button>`}</div>`;
@@ -144,9 +148,9 @@ export function card(A, e, i) {
     return html`<div class="card${on ? ' on' : ''}"><button class="cb" data-card="${i}">${nowLine(A, e)}<div class="h"><span class="t ${x ? '' : 'bad'}">${x ? T(x.dep) : t.opts.length ? 'No train' : '…'}</span><h3>${t.trip.n || 'Journey'}</h3></div>
 <p>${A.S.places[t.trip.from].n} to ${A.S.places[t.trip.to].n}</p>${x ? html`<div class="go">${badge(x.legs.find(l => l.m !== 'walk') || x)}${late(x.legs.find(l => l.m !== 'walk') || {})} <span class="wk">arrives ${T(x.arr)}, ${dur(x.arr - x.dep)}</span></div>` : html`<div class="go"><span class="wk">${t.opts.length ? 'Nothing you can still reach' : 'Loading the timetable'}</span></div>`}${t.changed ? html`<div class="slack warn">You had picked ${t.want}</div>` : ''}</button></div>`;
   }
-  const it = e.it, P = A.S.places[it.place], big = it.st === 'missed' ? (it.to ? 'Moved' : 'Missed') : it.st === 'notready' ? 'Not yet' : T(it.start);
+  const it = e.it, P = A.S.places[it.place], big = it.st === 'missed' ? (it.to ? 'Moved' : 'Missed') : it.st === 'notready' ? 'Not yet' : it.call === 'mail' ? 'Email' : T(it.start);
   return html`<div class="card${on ? ' on' : ''}"><button class="cb" data-card="${i}">${nowLine(A, e)}<div class="h"><span class="t ${it.st === 'missed' ? 'bad' : ''}">${big}</span><h3>${P.n}</h3></div>
-<p>${A.day.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what || ''}</p>${it.st === 'missed' || it.st === 'notready' ? '' : goLine(it)}${it.st === 'done' ? '' : hoursLine(P, it.date)}${status(A, it)}</button>${nowActs(A, e)}</div>`;
+<p>${A.day.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what || ''}</p>${it.st === 'missed' || it.st === 'notready' ? '' : goLine(it)}${it.st === 'done' || it.call === 'mail' ? '' : hoursLine(P, it.date)}${status(A, it)}</button>${nowActs(A, e)}</div>`;
 }
 function legRows(leg) {
   return leg.legs.filter(l => l.arr - l.dep > 0 || l.m !== 'walk').map((l, i, all) => l.m === 'walk'
@@ -171,7 +175,7 @@ function panel(A, it) {
   if (k === 'leave') return html`<div class="panel"><h3>When do you leave?</h3><div class="chips">${[0, 5, 10, 15, 20, 30, 45, 60].map(m => html`<button data-leave="${m}">${m ? 'In ' + dur(m) : 'Now'}</button>`)}</div></div>`;
   if (k === 'done') {
     const w = it.st === 'done' ? it.work : it.work.length ? it.work : [];
-    return html`<div class="panel"><h3>${w.length ? 'What did you get done?' : it.call ? 'Finished the call?' : 'Finished here?'}</h3>${w.map(x => { const p = paperOf(A, x.p), s = p.steps[x.i]; return html`<label class="ck"><input type="checkbox" data-got="${x.p}.${x.i}" ${s.maybe ? '' : raw('checked')} ${s.maybe ? raw(`data-maybe="${esc(x.p)}"`) : ''}><span><b>${p.n}</b><small>${s.n}</small></span></label>`; })}<div class="row"><button class="btn p" data-save-done>Save</button><button class="btn" data-panel="">Cancel</button></div></div>`;
+    return html`<div class="panel"><h3>${w.length ? 'What did you get done?' : it.call ? (it.call === 'mail' ? 'Sent it?' : 'Finished the call?') : 'Finished here?'}</h3>${w.map(x => { const p = paperOf(A, x.p), s = p.steps[x.i]; return html`<label class="ck"><input type="checkbox" data-got="${x.p}.${x.i}" ${s.maybe ? '' : raw('checked')} ${s.maybe ? raw(`data-maybe="${esc(x.p)}"`) : ''}><span><b>${p.n}</b><small>${s.n}</small></span></label>`; })}<div class="row"><button class="btn p" data-save-done>Save</button><button class="btn" data-panel="">Cancel</button></div></div>`;
   }
   if (k === 'move') {
     const P = A.S.places[it.place], from = A.S.now ? A.S.now.date : it.date, opts = [];
@@ -204,13 +208,13 @@ function stopDetail(A, it) {
   const words = v.say && (v.say.find(s => s.papers && s.papers.length === it.work.length && s.papers.every(p => it.work.some(w => w.p === p))) || v.say.find(s => !s.papers)) || P.say;
   const papers = it.work.map(w => paperOf(A, w.p)).filter(Boolean), c = cost(A, it), io = idos(A, it), from = it.leg && it.leg.need && it.leg.need.a;
   const collect = it.work.some(w => paperOf(A, w.p).steps[w.i].k === 'out') || it.st === 'notready';
-  return html`<div class="sec"><h2>${it.call ? `Call: ${P.n}` : P.n}</h2><p>${it.call ? it.v.what || '' : P.a || ''}</p>${P.note ? html`<p class="tip">${P.note}</p>` : ''}
+  return html`<div class="sec"><h2>${it.call ? `${reach(it)}: ${P.n}` : P.n}</h2><p>${it.call ? it.v.what || '' : P.a || ''}</p>${P.note ? html`<p class="tip">${P.note}</p>` : ''}
 ${panel(A, it)}
-${A.owner && !A.panel ? html`<div class="row">${it.call && !done ? dial(P) : ''}${done ? html`<button class="btn" data-do="reset">Not done after all</button>` : html`${it.st === 'missed' || it.st === 'notready' ? '' : html`<button class="btn ${it.confirm ? 'p' : ''}" data-panel="done">Done</button>`}${here && it.st !== 'missed' ? html`<button class="btn" data-panel="wait">Still waiting</button>` : ''}${collect ? html`<button class="btn" data-panel="notready">Not ready yet</button>` : ''}<button class="btn" data-panel="move">Another day</button>`}${it.to ? html`<button class="btn" data-keep="${it.id}" data-date="${it.date}">Keep it on ${day(it.date)}</button>` : ''}${it.st === 'missed' ? (v.offer || []).map(d => html`<button class="btn p" data-move="${d}">Go on ${day(d)}</button>`) : ''}</div>` : ''}
+${A.owner && !A.panel ? html`<div class="row">${it.call && !done ? contact(it, P) : ''}${done ? html`<button class="btn" data-do="reset">Not done after all</button>` : html`${it.st === 'missed' || it.st === 'notready' ? '' : html`<button class="btn ${it.confirm ? 'p' : ''}" data-panel="done">Done</button>`}${here && it.st !== 'missed' ? html`<button class="btn" data-panel="wait">Still waiting</button>` : ''}${collect ? html`<button class="btn" data-panel="notready">Not ready yet</button>` : ''}<button class="btn" data-panel="move">Another day</button>`}${it.to ? html`<button class="btn" data-keep="${it.id}" data-date="${it.date}">Keep it on ${day(it.date)}</button>` : ''}${it.st === 'missed' ? (v.offer || []).map(d => html`<button class="btn p" data-move="${d}">Go on ${day(d)}</button>`) : ''}</div>` : ''}
 ${it.st === 'missed' && v.miss ? html`<p class="tip">${v.miss}</p>` : ''}
 ${v.do && v.do.length ? html`<h3>To do</h3>${v.do.map((d, i) => check(`${v.id}-${i}`, fill(A, it, d), t[`${v.id}-${i}`], !A.owner))}` : ''}
-${done ? '' : hoursOf(A, it)}
-${words && (words.cs || words.en) && !it.by ? html`<h3>Say this</h3><div class="say">${words.cs ? html`<q lang="cs">${words.cs}</q><small>${words.en}</small>` : html`<q lang="en">${words.en}</q><small>They answer in English.</small>`}</div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button>${words.cs ? html`<button class="btn" data-speak="${words.cs}">Hear it</button>` : ''}</div>` : ''}
+${done || it.call === 'mail' ? '' : hoursOf(A, it)}
+${it.call === 'mail' ? html`<h3>The email</h3><div class="say mail"><b>${v.subject || ''}</b><p lang="${words.cs ? 'cs' : 'en'}">${words.cs || words.en}</p></div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button></div>${words.cs && words.en ? html`<h3>In English</h3><p class="pre">${words.en}</p>` : ''}` : words && (words.cs || words.en) && !it.by ? html`<h3>Say this</h3><div class="say">${words.cs ? html`<q lang="cs">${words.cs}</q><small>${words.en}</small>` : html`<q lang="en">${words.en}</q><small>They answer in English.</small>`}</div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button>${words.cs ? html`<button class="btn" data-speak="${words.cs}">Hear it</button>` : ''}</div>` : ''}
 ${it.leg && !done ? html`<h3>How to get there</h3>${it.via ? html`<p>You have time to go back to your place first.</p>` : ''}${it.leg.legs.length ? html`<ol class="legs">${legRows(it.leg)}</ol>` : html`<p>${it.leg.here ? 'You are already at this address.' : `About ${dur(it.arr - it.dep)}. The exact connection is loading.`}</p>`}<div class="row">${io ? link(io, 'Open in IDOS') : ''}${from ? link(gmaps(from, P.ll), 'Google Maps') : ''}${here && A.owner ? html`<button class="btn" data-here="${it.id}">From where I am</button>` : ''}</div>` : ''}
 ${c ? html`<h3>Cost</h3><p>${money(c, A.plan.currency)}</p>` : ''}
 ${papers.length ? html`<h3>Papers to bring</h3><div class="tags">${papers.map(p => html`<button class="tag" data-iso="${p.id}" style="--c:${p.color}">${p.n}</button>`)}</div>` : ''}
@@ -252,14 +256,14 @@ export function papersView(A) {
   const S = A.S, ps = S.papers, iso = A.iso && ps.find(p => p.id === A.iso);
   const row = [];
   for (const g of A.groups) {
-    const es = entries(S, g).filter(e => e.tr || e.it.work.length || e.it.v.ask || e.it.st === 'missed' || e.it.st === 'notready');
+    const es = entries(S, g).filter(e => e.tr || e.it.work.length || e.it.v.ask || e.it.call || e.it.st === 'missed' || e.it.st === 'notready');
     if (!es.length) continue;
-    row.push(html`<h3 class="dh">${g.dates.length > 1 ? `January ${g.d}` : day(g.dates[0])}<span>${g.extra ? '' : g.title}</span></h3>`);
+    row.push(html`<h3 class="dh">${g.dates.length > 1 ? `${g.d} ${MON[+g.dates[0].slice(5, 7) - 1]}` : day(g.dates[0])}<span>${g.extra ? '' : g.title}</span></h3>`);
     for (const e of es) {
       if (e.tr) { if (e.tr.pick) row.push(html`<div class="rw train"><b>${e.tr.trip.n}</b><span>${T(e.tr.pick.dep)} ${e.tr.pick.n}</span></div>`); continue; }
       const it = e.it, off = iso && !it.work.some(w => w.p === iso.id);
       const mark = it.st === 'missed' ? 'miss' : it.st === 'done' ? 'done' : it.confirm ? 'ask' : '';
-      row.push(html`<button class="rw ${off ? 'dim' : ''} ${mark}" data-goto="${it.id}" data-date="${it.date}" data-ps="${it.work.map(w => w.p).join(' ')}" data-mark="${mark}"><b>${it.st === 'missed' ? '' : html`<time>${T(it.start)}</time> `}${it.call ? 'Call: ' : ''}${S.places[it.place].n}</b><span>${it.st === 'missed' ? (it.to ? `Moved to ${day(it.to)}` : 'Too late that day') : `${g.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what}`}</span></button>`);
+      row.push(html`<button class="rw ${off ? 'dim' : ''} ${mark}" data-goto="${it.id}" data-date="${it.date}" data-ps="${it.work.map(w => w.p).join(' ')}" data-mark="${mark}"><b>${it.st === 'missed' || it.call === 'mail' ? '' : html`<time>${T(it.start)}</time> `}${it.call ? reach(it) + ': ' : ''}${S.places[it.place].n}</b><span>${it.st === 'missed' ? (it.to ? `Moved to ${day(it.to)}` : 'Too late that day') : `${g.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what}`}</span></button>`);
     }
   }
   const next = p => p.steps.find(s => !s.done);
@@ -323,7 +327,7 @@ export function stayView(A) {
   const s = searchOf(A), st = A.plan.stay, as = areasOf(A), a = as.find(x => x.n === s.area) || (s.area === 'map' ? null : as[0]), P = A.S.places, n = daysBetween(st.from, st.to), saved = staysOf(A);
   const times = t => list((st.offices || []).filter(o => t && t[o] != null).map(o => `${P[o].n} ${t[o]} min`));
   return html`<div class="sec">${A.S.plan.stayNote ? html`<p class="tip first">${A.S.plan.stayNote}</p>` : ''}<h2>Stay ${+st.from.slice(8)} to ${day(st.to).slice(4)}</h2>
-<label class="sl">Most for all ${n} nights <output>${s.max ? money(s.max, A.plan.currency) : 'Any price'}</output><input type="range" min="1500" max="20000" step="250" value="${s.max || 20000}" data-max aria-label="Most for the whole stay"></label>
+<label class="sl">Most for ${n === 1 ? 'the night' : `all ${n} nights`} <output>${s.max ? money(s.max, A.plan.currency) : 'Any price'}</output><input type="range" min="1500" max="20000" step="250" value="${s.max || 20000}" data-max aria-label="Most for the whole stay"></label>
 <div class="chips">${TYPES.map(t => html`<button data-type="${t[0]}" aria-pressed="${s.type === t[0]}">${t[1]}</button>`)}</div>
 <div class="chips">${Object.keys(AM).map(k => html`<button data-am="${k}" aria-pressed="${s.am.includes(k)}">${AM[k][0]}</button>`)}<button data-flex aria-pressed="${s.flex}">Free cancellation</button></div>
 <h3>Where</h3><p>Minutes in total to every office and the station. Lower is better. The small rings on the map are the offices.</p>

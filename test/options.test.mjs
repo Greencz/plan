@@ -89,3 +89,28 @@ test('a plan that names a choice nobody can pick is refused', () => {
   no(p => { p.visits[0].alt = [{ opt: { trip: 'wed' }, days: [WED] }]; }, /may not change its place, days or id/);
   no(p => { p.papers[0].alt = [{ opt: { trip: 'wed' }, steps: p.papers[0].steps.slice(1) }]; }, /may not change the order of its steps/);
 });
+
+const mail = { id: 'post', at: 'hall', call: 'mail', days: [MON, TUE, WED], dur: 10, what: 'Send the photos', subject: 'Form & photo', do: ['Send'], say: [{ cs: 'Dobrý den,\n\nposílám fotky.', en: 'Here are the photos.' }] };
+const mailed = () => { const p = example(); p.places.hall.mail = 'hall@example.org'; p.visits.unshift(structuredClone(mail)); return p; };
+test('an email needs no papers and no open office, and stays on the list until it is sent', () => {
+  const p = mailed(), find = (now, st = {}) => { const S = solve(p, st, tramEverywhere(p, [MON, TUE, WED]), now); return S.days.flatMap(d => d.items.map(i => [d.date, i])).filter(([, i]) => i.id === 'post' && i.st !== 'nothing'); };
+  checkPlan(p);
+  let [[d, i]] = find(at(MON, '07:00')); assert.equal(d, MON); assert.equal(T(i.start), '09:00'); assert.equal(i.st, 'ok');
+  [[d, i]] = find(at(TUE, '20:00')); assert.equal(d, TUE, 'the city office is closed on Tuesday, an email does not mind'); assert.equal(i.st, 'ok');
+  const sent = find(at(TUE, '20:00'), { visits: { post: { d: MON, done: 600 } } }); assert.deepEqual(sent.map(([x, y]) => [x, y.st]), [[MON, 'done']]);
+});
+test('the email card opens the mail app with the text, and has no hours and no route', () => {
+  const p = mailed(), A = app(p, {}, MON), i = A.list.findIndex(e => e.it && e.it.id === 'post'), h = String(card(A, A.list[i], i));
+  assert.match(h, /href="mailto:hall@example\.org\?subject=Form%20%26%20photo&amp;body=Dobr%C3%BD%20den%2C%0D%0A%0D%0Apos/); assert.match(text(h), /Email City office .*By email, no trip/); assert.doesNotMatch(text(h), /Open |Leave |09:00/);
+  A.act = i; const t = text(routeView(A)); assert.match(t, /Email: City office/); assert.match(t, /The email Form & photo|The email Form &amp; photo/); assert.match(t, /In English Here are the photos/); assert.doesNotMatch(t, /Say this|Opening hours/);
+  assert.match(text(papersView(A)), /Mon 1 Mar .*Email: City office Send the photos/);
+});
+test('an email without an address or a text is refused', () => {
+  const p = mailed(); delete p.places.hall.mail; assert.throws(() => checkPlan(p), /needs an address/);
+  const q = mailed(); q.visits[0].say = []; assert.throws(() => checkPlan(q), /needs an address on its place and a text/);
+});
+test('papers ticked as collected say where you are, so the next journey starts there and then', () => {
+  const p = outside(); p.papers = [{ id: 'form', n: 'Form', steps: [{ at: 'lib', k: 'out', n: 'Collected' }, { at: 'post', n: 'Sent' }] }]; p.visits = [{ id: 'c', at: 'post', days: [MON], dur: 15, what: 'Send', do: [] }];
+  const S = solve(p, { steps: { 'form.0': { d: MON, t: 780 } } }, tramEverywhere(p, [MON]), at(MON, '13:01')), c = S.days[0].items[0];
+  assert.ok(c.dep >= 780, `leaves at ${T(c.dep)}`); assert.deepEqual(c.leg.need.a, p.places.lib.ll);
+});
