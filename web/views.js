@@ -61,8 +61,10 @@ export function chip(A) {
 const doneBy = (A, it) => A.state.visits && A.state.visits[it.id];
 export const paperOf = (A, id) => (A.S.plan.papers || []).find(p => p.id === id);
 const sure = (A, it) => it.work.filter(w => { const p = paperOf(A, w.p); return p && !p.steps[w.i].maybe; });
+/* Papers this office may refuse. A to-do line with {maybe} in it is there only while one of them is still in the plan. */
+const unsure = (A, it) => it.work.map(w => [paperOf(A, w.p), w.i]).filter(([p, i]) => p && p.steps[i].maybe).map(([p]) => 'the ' + (p.the || p.n.toLowerCase()));
 const cost = (A, it) => (it.v.cost != null ? it.v.cost : (A.S.places[it.place].fee || 0) * sure(A, it).length);
-const fill = (A, it, s) => s.replace('{papers}', list(sure(A, it).map(w => 'the ' + (paperOf(A, w.p).the || paperOf(A, w.p).n.toLowerCase()))) || 'the papers').replace('{cost}', money(cost(A, it), A.plan.currency)).replace('{n}', it.work.length);
+const fill = (A, it, s) => s.replace('{papers}', list(sure(A, it).map(w => 'the ' + (paperOf(A, w.p).the || paperOf(A, w.p).n.toLowerCase()))) || 'the papers').replace('{maybe}', list(unsure(A, it))).replace('{cost}', money(cost(A, it), A.plan.currency)).replace('{n}', it.work.length);
 
 const reach = it => (it.call === 'mail' ? 'Email' : 'Call');
 function goLine(it) {
@@ -175,7 +177,7 @@ function panel(A, it) {
   if (k === 'leave') return html`<div class="panel"><h3>When do you leave?</h3><div class="chips">${[0, 5, 10, 15, 20, 30, 45, 60].map(m => html`<button data-leave="${m}">${m ? 'In ' + dur(m) : 'Now'}</button>`)}</div></div>`;
   if (k === 'done') {
     const w = it.st === 'done' ? it.work : it.work.length ? it.work : [];
-    return html`<div class="panel"><h3>${w.length ? 'What did you get done?' : it.call ? (it.call === 'mail' ? 'Sent it?' : 'Finished the call?') : 'Finished here?'}</h3>${w.map(x => { const p = paperOf(A, x.p), s = p.steps[x.i]; return html`<label class="ck"><input type="checkbox" data-got="${x.p}.${x.i}" ${s.maybe ? '' : raw('checked')} ${s.maybe ? raw(`data-maybe="${esc(x.p)}"`) : ''}><span><b>${p.n}</b><small>${s.n}</small></span></label>`; })}<div class="row"><button class="btn p" data-save-done>Save</button><button class="btn" data-panel="">Cancel</button></div></div>`;
+    return html`<div class="panel"><h3>${w.length ? 'What did you get done?' : it.call ? (it.call === 'mail' ? 'Sent it?' : 'Finished the call?') : 'Finished here?'}</h3>${w.map(x => { const p = paperOf(A, x.p), s = p.steps[x.i]; return html`<label class="ck"><input type="checkbox" data-got="${x.p}.${x.i}" ${s.maybe ? '' : raw('checked')} ${s.maybe ? raw(`data-maybe="${esc(x.p)}"`) : ''}><span><b>${p.n}</b><small>${s.n}${s.maybe ? '. Leave this empty if they refused.' : ''}</small></span></label>`; })}<div class="row"><button class="btn p" data-save-done>Save</button><button class="btn" data-panel="">Cancel</button></div></div>`;
   }
   if (k === 'move') {
     const P = A.S.places[it.place], from = A.S.now ? A.S.now.date : it.date, opts = [];
@@ -212,7 +214,7 @@ function stopDetail(A, it) {
 ${panel(A, it)}
 ${A.owner && !A.panel ? html`<div class="row">${it.call && !done ? contact(it, P) : ''}${done ? html`<button class="btn" data-do="reset">Not done after all</button>` : html`${it.st === 'missed' || it.st === 'notready' ? '' : html`<button class="btn ${it.confirm ? 'p' : ''}" data-panel="done">Done</button>`}${here && it.st !== 'missed' ? html`<button class="btn" data-panel="wait">Still waiting</button>` : ''}${collect ? html`<button class="btn" data-panel="notready">Not ready yet</button>` : ''}<button class="btn" data-panel="move">Another day</button>`}${it.to ? html`<button class="btn" data-keep="${it.id}" data-date="${it.date}">Keep it on ${day(it.date)}</button>` : ''}${it.st === 'missed' ? (v.offer || []).map(d => html`<button class="btn p" data-move="${d}">Go on ${day(d)}</button>`) : ''}</div>` : ''}
 ${it.st === 'missed' && v.miss ? html`<p class="tip">${v.miss}</p>` : ''}
-${v.do && v.do.length ? html`<h3>To do</h3>${v.do.map((d, i) => check(`${v.id}-${i}`, fill(A, it, d), t[`${v.id}-${i}`], !A.owner))}` : ''}
+${v.do && v.do.length ? html`<h3>To do</h3>${v.do.map((d, i) => (d.includes('{maybe}') && !unsure(A, it).length ? '' : check(`${v.id}-${i}`, fill(A, it, d), t[`${v.id}-${i}`], !A.owner)))}` : ''}
 ${done || it.call === 'mail' ? '' : hoursOf(A, it)}
 ${it.call === 'mail' ? html`<h3>The email</h3><div class="say mail"><b>${v.subject || ''}</b><p lang="${words.cs ? 'cs' : 'en'}">${words.cs || words.en}</p></div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button></div>${words.cs && words.en ? html`<h3>In English</h3><p class="pre">${words.en}</p>` : ''}` : words && (words.cs || words.en) && !it.by ? html`<h3>Say this</h3><div class="say">${words.cs ? html`<q lang="cs">${words.cs}</q><small>${words.en}</small>` : html`<q lang="en">${words.en}</q><small>They answer in English.</small>`}</div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button>${words.cs ? html`<button class="btn" data-speak="${words.cs}">Hear it</button>` : ''}</div>` : ''}
 ${it.leg && !done ? html`<h3>How to get there</h3>${it.via ? html`<p>You have time to go back to your place first.</p>` : ''}${it.leg.legs.length ? html`<ol class="legs">${legRows(it.leg)}</ol>` : html`<p>${it.leg.here ? 'You are already at this address.' : `About ${dur(it.arr - it.dep)}. The exact connection is loading.`}</p>`}<div class="row">${io ? link(io, 'Open in IDOS') : ''}${from ? link(gmaps(from, P.ll), 'Google Maps') : ''}${here && A.owner ? html`<button class="btn" data-here="${it.id}">From where I am</button>` : ''}</div>` : ''}
@@ -247,8 +249,9 @@ function headline(A) {
   const at = k => { const [p, i] = k.split('.'), x = A.S.papers.find(x => x.id === p); return x && x.steps[+i]; };
   const live = A.S.papers.filter(p => !p.off && !p.steps.every(s => s.maybe)), left = live.filter(p => !p.complete || p.steps.some(s => !s.done));
   if (!left.length && live.length) return ['Every paper is finished', ''];
-  const H = A.S.plan;
-  if (H.headline && Object.entries(H.headlineWhen || {}).every(([k, d]) => at(k) && at(k).date === d)) return [H.headline, Object.keys(H.headlineWhen || {}).some(k => at(k).done) ? '' : H.headlineNote || ''];
+  /* A paper they refused is out of the promise, the others still have to keep it. */
+  const H = A.S.plan, when = Object.entries(H.headlineWhen || {}).filter(([k]) => !A.S.papers.some(p => p.off && p.id === k.split('.')[0]));
+  if (H.headline && when.every(([k, d]) => at(k) && at(k).date === d)) return [H.headline, when.some(([k]) => at(k).done) ? '' : H.headlineNote || ''];
   const open = left.filter(p => p.steps.some(s => !s.date)), end = left.filter(p => !open.includes(p)).map(p => p.steps.at(-1).date).sort().at(-1);
   return [open.length ? `${list(open.map(p => p.p.n))}: a step has no visit yet` : `All papers can be finished by ${day(end)}`, end && open.length ? `The rest can be finished by ${day(end)}.` : 'The plan changed. This is what still works.'];
 }
@@ -274,7 +277,7 @@ export function papersView(A) {
   };
   const [head, under] = headline(A), q = optionsOf(A).find(o => o.label && isOpen(A, o));
   return html`${q ? chooser(A, q) : ''}<div class="sec"><h2>${head}</h2>${under ? html`<p>${under}</p>` : ''}
-<div class="pp">${ps.map(p => html`<button data-iso="${p.id}" style="--c:${p.p.color}" aria-pressed="${!!iso && iso.id === p.id}" class="${iso && iso.id !== p.id ? 'off' : ''}"><i></i><span><b>${p.p.n}</b><small>${p.steps.filter(s => s.done).length} of ${p.steps.length} done</small></span></button>`)}</div>
+<div class="pp">${ps.map(p => html`<button data-iso="${p.id}" style="--c:${p.p.color}" aria-pressed="${!!iso && iso.id === p.id}" class="${iso && iso.id !== p.id ? 'off' : ''}"><i></i><span><b>${p.p.n}</b><small>${p.off ? 'Not accepted' : `${p.steps.filter(s => s.done).length} of ${p.steps.length} done${p.steps.some(s => s.maybe && !s.done) ? ', not certain' : ''}`}</small></span></button>`)}</div>
 ${iso ? html`<div class="one" style="--c:${iso.p.color}"><h3>${iso.p.n}</h3><p>${line(iso)}</p>${iso.p.note ? html`<p>${iso.p.note}</p>` : ''}${(iso.p.done || []).map(d => html`<div class="ck fixed"><i class="yes"></i><span>${d}</span></div>`)}${iso.steps.map(s => html`<label class="ck"><input type="checkbox" data-step="${iso.id}.${s.i}" ${s.done ? raw('checked') : ''} ${A.owner ? '' : raw('disabled')}><span>${s.n}<small>${s.done ? `${s.date ? day(s.date) : 'Done'}` : s.date ? `Planned ${day(s.date)}, ${T(s.min)}` : 'Not planned yet'}</small></span></label>`)}${A.owner && iso.steps.some(s => s.maybe) ? html`<div class="row"><button class="btn" data-drop="${iso.id}" data-v="${iso.off ? '' : 1}">${iso.off ? 'Ask again after all' : 'They refused it'}</button></div>` : ''}</div>` : html`<p class="hint">Tap a paper to see its stamps and tick them off.</p>`}
 <div class="dia" id="dia">${row}<div class="rw goal"><b>${A.plan.goal || 'Finished'}</b><span>${A.plan.goalNote || ''}</span></div></div></div>`;
 }

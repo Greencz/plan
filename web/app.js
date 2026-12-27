@@ -171,7 +171,7 @@ function draw(fit) {
     stops.forEach((e, n) => { const k = llKey(P[e.it.place].ll), cur = at[k], i = A.list.indexOf(e), on = !all && i === A.act; if (cur) { cur.n.push(n + 1); if (on) cur.i = i; cur.on ||= on; } else at[k] = { n: [n + 1], i, on, e }; });
     for (const [k, x] of Object.entries(at)) { const p = P[x.e.it.place]; pins.push({ id: 's' + k, ll: p.ll, cls: `stop ${x.on ? 'on' : ''} ${x.e.it.st === 'missed' ? 'missed' : x.e.it.st === 'done' ? 'fin' : ''}`, html: String(V.html`<i>${x.n.join('·')}</i>${wide() ? V.html`<b>${p.n}</b>` : ''}`), label: p.n, on: () => choose(x.i), z: x.on ? 5 : 3 }); if (x.on) pts.push(p.ll); }
     if (!pts.length) { for (const x of Object.values(at)) pts.push(P[x.e.it.place].ll); if (base && stops.length) pts.push(base.ll); }
-    if (!stops.length) for (const id of new Set(A.list.filter(e => e.it).map(e => e.it.place))) { pins.push({ id: 'o' + id, ll: P[id].ll, cls: 'dot', html: String(V.html`<i></i><b>${P[id].n}</b>`), label: P[id].n, z: 1 }); if (!pts.includes(P[id].ll)) pts.push(P[id].ll); }   // somebody else does the round: only show where
+    if (!stops.length) for (const id of new Map(A.list.filter(e => e.it).map(e => [llKey(P[e.it.place].ll), e.it.place])).values()) { pins.push({ id: 'o' + id, ll: P[id].ll, cls: 'dot', html: String(V.html`<i></i><b>${P[id].n}</b>`), label: P[id].n, z: 1 }); if (!pts.includes(P[id].ll)) pts.push(P[id].ll); }   // somebody else does the round: only show where
   }
   if (A.me) pins.push({ id: 'me', ll: A.me, cls: 'me', html: '<i></i>', z: 6 });
   map.legs(legs); map.pins(pins);

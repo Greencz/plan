@@ -52,6 +52,9 @@ Opening hours are written `"08:00-11:45-12:00"`: opens, last entry, closes. `hou
 one date, and an empty list means closed. `hours.notes` adds a remark to a date, `hours.margin: true` says the last
 entry is your own caution and not the office's rule, and `web` links to the page the hours came from.
 
+A paper's step with `"maybe": true` is one the office may refuse. The app says so, leaves it unticked when you finish
+there, and takes the paper out of the plan if they do refuse. A to-do line with `{maybe}` in it names such papers.
+
 A plan can hold several versions of itself until you decide. `options` lists the questions, each with its `choices`.
 A stop, journey, day or paper with `"opt": { "trip": "wed" }` appears only with that choice, and
 `{ "trip": ["visit", "call"] }` with either of them. `alt` changes the words for some choices without a second copy:

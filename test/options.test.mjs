@@ -114,3 +114,18 @@ test('papers ticked as collected say where you are, so the next journey starts t
   const S = solve(p, { steps: { 'form.0': { d: MON, t: 780 } } }, tramEverywhere(p, [MON]), at(MON, '13:01')), c = S.days[0].items[0];
   assert.ok(c.dep >= 780, `leaves at ${T(c.dep)}`); assert.deepEqual(c.leg.need.a, p.places.lib.ll);
 });
+
+test('a paper they may refuse is named as such, goes all the way if they take it, and leaves the plan if they do not', () => {
+  const p = example(), n = p.papers[0].steps.length, stop = p.visits.find(v => v.at === p.papers[0].steps[0].at);
+  p.papers.push({ ...structuredClone(p.papers[0]), id: 'extra', n: 'Extra sheet', the: 'extra sheet' }); p.papers.at(-1).steps[0].maybe = true;
+  stop.do = ['Hand over {papers}', 'Hand over {maybe} too. They may refuse it', 'Pay'];
+  const ends = solve(p, {}, tramEverywhere(p, [MON, TUE, WED])).papers.at(-1).steps.at(-1).date;
+  p.headline = 'Everything on time'; p.headlineWhen = { [`${p.papers[0].id}.${n - 1}`]: ends, [`extra.${n - 1}`]: ends };
+  const see = st => { const A = app(p, {}, MON, st); A.act = A.list.findIndex(e => e.it && e.it.id === stop.id); return [text(papersView(A)), text(routeView(A)), A]; };
+  let [papers, route, A] = see({});
+  assert.match(papers, /Everything on time/); assert.match(papers, new RegExp(`Extra sheet 0 of ${n} done, not certain`));
+  assert.match(route, /Hand over the extra sheet too\. They may refuse it/); assert.doesNotMatch(route, /Hand over the [^.]*extra sheet(?! too)/);
+  A.panel = 'done'; assert.match(text(routeView(A)), /Leave this empty if they refused/);
+  [papers, route] = see({ dropped: { extra: 1 } });
+  assert.match(papers, /Everything on time/); assert.match(papers, /Extra sheet Not accepted/); assert.doesNotMatch(route, /refuse|extra sheet|\{maybe\}/);
+});
