@@ -66,6 +66,12 @@ A stop with `"call": true` is a phone call: it has a time and a Call button, and
 With `"call": "mail"` it is an email instead, with a `subject`, the text in `say`, and a button that opens it in your mail
 app. Both stay on today's list until you tap Done.
 
+*Show the way on the map* walks through a journey one step at a time: the map zooms to the step, and a tap on a line or
+a pin opens the step it belongs to. The steps come from the timetable. A stop can bring its own with `guide`, a list of
+`{ "t": title, "x": details, "ll": [lon, lat] }`. A step along a line has `"p"` (an encoded polyline, precision 6) in
+place of `ll`, and a ride has `"m": "metro", "n": "C"`, so that it can show live times. A written guide is used only when
+the journey starts within 500 m of its first point.
+
 ## Where the data comes from
 
 - Journeys and live times: [Transitous](https://transitous.org/), from [these sources](https://transitous.org/sources/).

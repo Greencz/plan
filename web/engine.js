@@ -69,13 +69,17 @@ const cancelled = it => it.legs.some(l => l.x);
 const guessMin = (a, b) => { const d = metres(a, b); return Math.round(d < 900 ? d * 1.25 / 75 : 8 + d * 1.3 / 260); };
 
 /* One journey from a to b. `by`: be there by then (leave as late as possible). `t`: do not leave before. */
-export function travel(a, b, date, { t = null, by = null, lock = null, live = null }, legs) {
+export function travel(a, b, date, { t = null, by = null, lock = null, live = null, rides = null }, legs) {
   const need = { a, b, date, t, by };
   if (metres(a, b) < 40) { const at = t ?? by; return { dep: at, arr: at, legs: [], need: null, here: true }; }
   const e = legs[legKey(a, b, date)];
   const walk = e && e.walk;
   const walked = at => ({ dep: at, arr: at + walk.dur, legs: [{ m: 'walk', f: '', t: '', dep: at, arr: at + walk.dur, p: walk.p, d: walk.dist }], need });
   let its = ((e && e.its) || []).filter(i => !cancelled(i));
+  if (rides && rides.length) {   // the way somebody wrote down, as long as it runs at all
+    const same = its.filter(i => { const r = i.legs.filter(l => l.m !== 'walk'); return rides.every((x, n) => r[n] && r[n].m + r[n].n === x) && (t == null || i.dep >= t - .01) && (by == null || i.arr <= by); });
+    if (same.length) its = same;
+  }
   let best = null, bs = Infinity;
   if (lock && live != null) {   // the tram you were going to take: if it has left, you are on it; if not, only what can still be caught counts
     const ride = i => i.legs.find(l => l.m !== 'walk');
@@ -222,6 +226,7 @@ export function solve(plan, state = {}, legs = {}, nowMs = null, { opt = null, s
           else if (t == null) { opts = { by: target - (v.early ?? 10) }; if (isToday(date) && !assumeLeft) opts.t = now.min; }
           else if (target - t >= 150 && P[base] && pos !== base) { a = P[base]; opts = { by: target - (v.early ?? 10), t: t + 10 }; }   // a long gap: back to base first
           else opts = { t: t + 2 };
+          if (v.guide) opts.rides = v.guide.filter(s => s.n).map(s => s.m + s.n);
           const on = state.on && state.on[v.id];
           if (on && on.d === date && isToday(date)) { opts.lock = on.k; opts.live = now.min; }
           // too late for one session: you are on your way already, so the next one starts from the same arrival
@@ -448,6 +453,10 @@ export function checkPlan(p) {
     if (!p.places[v.at]) bad(`Stop "${v.id}" points to a place that does not exist: ${v.at}`);
     if (!Array.isArray(v.days) || !v.days.length || !v.days.every(isDate)) bad(`Stop "${v.id}" needs at least one day like 2026-12-28.`);
     if (v.call === 'mail' && !(p.places[v.at].mail && v.say && v.say[0] && (v.say[0].cs || v.say[0].en))) bad(`Email "${v.id}" needs an address on its place and a text in "say".`);
+    if (v.guide != null) {
+      if (!Array.isArray(v.guide) || !v.guide.length) bad(`The guide of stop "${v.id}" must be a list of steps.`);
+      for (const s of v.guide) if (!s || typeof s.t !== 'string' || !s.t || !(typeof s.p === 'string' && s.p ? decode(s.p).length : Array.isArray(s.ll) && s.ll.length === 2 && s.ll.every(Number.isFinite))) bad(`Every guide step of stop "${v.id}" needs a title "t" and a place on the map: "ll" or "p".`);
+    }
     if (v.dur != null && !(v.dur >= 0 && v.dur <= 1440)) bad(`Stop "${v.id}" has an impossible length.`);
   }
   const asked = new Map((p.options || []).map(o => [o.id, new Set((o.choices || []).map(c => c.id))]));

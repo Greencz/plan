@@ -1,7 +1,7 @@
 // Keeps the app opening without signal, and shows notifications.
 // The server writes a fingerprint of all app files here, so a new release fetches everything afresh, as one set.
 const V = '__VERSION__', SHELL = 'shell-' + V, MAP = 'map-1';
-const FILES = ['./', 'app.css', 'app.js', 'engine.js', 'ops.js', 'map.js', 'views.js', 'manifest.webmanifest', 'fonts/figtree-l.woff2', 'fonts/figtree-x.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/badge-96.png', 'vendor/maplibre-gl.css', 'vendor/maplibre-gl.mjs', 'vendor/maplibre-gl-worker.mjs'];
+const FILES = ['./', 'app.css', 'app.js', 'engine.js', 'guide.js', 'ops.js', 'map.js', 'views.js', 'manifest.webmanifest', 'fonts/figtree-l.woff2', 'fonts/figtree-x.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/badge-96.png', 'vendor/maplibre-gl.css', 'vendor/maplibre-gl.mjs', 'vendor/maplibre-gl-worker.mjs'];
 
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(SHELL);

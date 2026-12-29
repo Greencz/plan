@@ -2,11 +2,12 @@
 import { solve, variants, nextUp, decode, local, T, llKey, metres } from './engine.js';
 import { ops } from './ops.js';
 import { createMap } from './map.js';
+import { stepsOf, pointsOf, isRide } from './guide.js';
 import * as V from './views.js';
 
 const $ = q => document.querySelector(q), keep = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or private */ } }, del(k) { try { localStorage.removeItem(k); } catch { /* same */ } } };
 const Q = new URLSearchParams(location.search);
-const A = { plans: keep.get('plans', []), owner: keep.get('owner', true), plan: null, state: { visits: {} }, legs: {}, S: null, groups: [], day: null, act: 0, list: [], tab: Q.get('tab') || 'route', size: 'peek', panel: '', sim: { queue: {}, late: {} }, preview: {}, iso: null, live: {}, offline: false, saved: null, theme: keep.get('theme', ''), push: 'none', remind: true, skew: keep.get('skew', 0), queue: keep.get('queue', []), pushKey: null };
+const A = { plans: keep.get('plans', []), owner: keep.get('owner', true), plan: null, state: { visits: {} }, legs: {}, S: null, groups: [], day: null, act: 0, step: null, steps: [], list: [], tab: Q.get('tab') || 'route', size: 'peek', panel: '', sim: { queue: {}, late: {} }, preview: {}, iso: null, live: {}, offline: false, saved: null, theme: keep.get('theme', ''), push: 'none', remind: true, skew: keep.get('skew', 0), queue: keep.get('queue', []), pushKey: null };
 A.now = () => Date.now() + A.skew;
 let map = null, seen = {}, picked = false;
 const wide = () => innerWidth >= 900;
@@ -69,7 +70,7 @@ async function loadPlans() {
 }
 function openPlan(id) {
   const old = keep.get('plan:' + id, null);
-  A.want = id; seen = {}; A.act = 0; picked = false; A.panel = ''; A.iso = null; A.sim = { queue: {}, late: {} }; A.preview = {}; A.search = null;
+  A.want = id; seen = {}; A.act = 0; A.step = null; picked = false; A.panel = ''; A.iso = null; A.sim = { queue: {}, late: {} }; A.preview = {}; A.search = null;
   if (old && old.plan) { Object.assign(A, { plan: old.plan, state: old.state, legs: old.legs, saved: old.saved, live: old.live || {} }); refresh(true); }
   keep.set('last', id);
   return pull();
@@ -89,6 +90,8 @@ function think() {
   A.up = nextUp(A.S);
   if (!picked && A.isToday && A.up) A.act = Math.max(0, A.list.findIndex(e => (A.up.it && e.it && e.it.id === A.up.it.id) || (A.up.tr && e.tr && e.tr.id === A.up.tr.id)));
   A.act = Math.min(A.act, Math.max(0, A.list.length - 1));
+  A.steps = stepsOf(A.list[A.act], A.S.places);
+  if (A.step != null) A.step = A.tab === 'route' && A.steps.length ? Math.min(A.step, A.steps.length - 1) : null;
 }
 const TABS = () => [['route', 'Route'], ...((A.plan.papers || []).length ? [['papers', 'Papers']] : []), ...(A.plan.stay ? [['stay', 'Stay']] : []), ['delays', 'Delays'], ['more', 'More']];
 const VIEW = { route: V.routeView, papers: V.papersView, stay: V.stayView, delays: V.delaysView, more: V.moreView };
@@ -96,7 +99,7 @@ const same = {};
 const fillIn = (el, h) => { const s = String(h); if (same[el.id] === s && el.childElementCount) return false; same[el.id] = s; el.innerHTML = s; return true; };
 function heads() {
   fillIn($('#days'), V.daysBar(A).join(''));
-  const c = V.chip(A), st = $('#stat'); st.className = 'stat ' + c.c; if (st.textContent !== c.t) st.textContent = c.t; st.hidden = !c.t;
+  const c = V.chip(A), st = $('#stat'); st.className = 'stat ' + c.c; if (st.textContent !== c.t) st.textContent = c.t; st.hidden = !c.t || A.step != null;
   const read = A.state.read || 0, news = (A.state.alerts || []).filter(a => a.t > read && !['clock', 'test'].includes(a.cause)).length;
   fillIn($('#nav'), TABS().map(([k, n]) => `<button data-tab="${k}" aria-pressed="${k === A.tab}">${V.icon(k)}${n}${k === 'delays' && news ? `<i aria-label="${news} new"></i>` : ''}</button>`).join(''));
 }
@@ -122,7 +125,7 @@ function tickOver() { const f = document.activeElement; if (f && f.matches('#bod
 // ---- the sheet
 function measure() {
   const s = $('#sheet'); if (wide()) { s.style.removeProperty('--h'); return; }
-  const cards = $('.cards'), full = innerHeight - $('.top').getBoundingClientRect().bottom - 84 - (parseFloat(getComputedStyle($('#nav')).paddingBottom) || 0);
+  const cards = $('.cards') || $('.guide'), full = innerHeight - $('.top').getBoundingClientRect().bottom - 84 - (parseFloat(getComputedStyle($('#nav')).paddingBottom) || 0);
   const either = $('.either'), peek = A.tab === 'route' && cards ? Math.min(innerHeight * .56, 26 + 14 + (either ? either.offsetHeight + 12 : 0) + cards.offsetHeight) : Math.round(innerHeight * .5);
   A.h = Math.round(A.size === 'full' ? Math.max(full, peek) : Math.max(170, peek));
   s.style.setProperty('--h', A.h + 'px'); document.body.style.setProperty('--sheet', A.h + 'px');
@@ -142,10 +145,27 @@ function swiped(e) {
   sw = setTimeout(() => { if (wide() || !c.isConnected) return; const mid = c.scrollLeft + c.clientWidth / 2, i = [...c.children].findIndex(k => k.offsetLeft - c.offsetLeft + k.offsetWidth > mid); if (i >= 0 && i !== A.act) choose(i, false); }, 120);
 }
 function choose(i, go = true) {
-  A.act = i; picked = true; A.panel = '';
+  A.act = i; walk(null); picked = true; A.panel = '';
   if (A.tab !== 'route') { A.tab = 'route'; size('peek'); }
   refresh(true);
   if (go) center();
+}
+/* The step you are at. It is remembered, because a phone often reopens the page after you have been in the metro. */
+let watching = null;
+function walk(n) {
+  A.step = n;
+  const e = A.list[A.act]; keep.set('step', n == null || !A.plan || !e ? null : { plan: A.plan.id, date: e.date, id: e.it ? e.it.id : e.tr.id, n });
+  if (n == null && watching != null) { navigator.geolocation.clearWatch(watching); watching = null; }
+}
+function show(n, act = A.act) {
+  if (act !== A.act) choose(act, false);
+  const was = A.step; picked = true; A.panel = ''; A.tab = 'route'; walk(n); size('peek'); refresh(true); $('#body').scrollTop = 0;
+  if (n == null && was != null) center();
+}
+function resume() {
+  const k = keep.get('step', null); if (!k || !A.plan || k.plan !== A.plan.id || !A.isToday) return;
+  const i = A.list.findIndex(e => e.date === k.date && (e.it ? e.it.id : e.tr.id) === k.id);
+  if (i >= 0 && stepsOf(A.list[i], A.S.places).length > k.n) show(k.n, i); else keep.set('step', null);
 }
 function center() { const c = $('.cards'), e = c && c.children[A.act]; if (e && !wide()) c.scrollTo({ left: e.offsetLeft - c.offsetLeft - 13, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
 
@@ -153,18 +173,31 @@ function center() { const c = $('.cards'), e = c && c.children[A.act]; if (e && 
 function draw(fit) {
   if (!map || !A.S) return;
   const P = A.S.places, legs = [], pins = [], stops = A.list.filter(e => e.it && !e.it.by && !e.it.call), pts = [];
-  const add = (leg, on, k) => { for (const l of (leg && leg.legs) || []) { const p = decode(l.p); if (p.length < 2 || (l.m === 'walk' && l.d < 90)) continue; const [c, d] = V.lineColor(l); legs.push({ pts: p, color: c, dark: d, walk: l.m === 'walk', on }); if (on) { pts.push(...p.filter((_, i) => i % 5 === 0 || i === p.length - 1)); if (l.m !== 'walk' && k[0] !== 't') pins.push({ id: `b${k}-${l.dep}-${l.n}`, ll: p[0], cls: 'board', html: String(V.html`<i class="${l.n === 'B' && l.m === 'metro' ? 'dk' : ''}" style="background:${c}">${l.n}</i>`), z: 2 }); } } };
+  const guided = A.tab === 'route' && A.step != null, tapped = n => () => show(n), stepAt = l => A.steps.findIndex(s => s.leg === l);
+  const add = (leg, on, k) => { for (const l of (leg && leg.legs) || []) { const p = decode(l.p); if (p.length < 2 || (l.m === 'walk' && l.d < 90)) continue; const [c, d] = V.lineColor(l); legs.push({ pts: p, color: c, dark: d, walk: l.m === 'walk', on, k: on ? stepAt(l) : -1 }); if (on) { pts.push(...p.filter((_, i) => i % 5 === 0 || i === p.length - 1)); if (l.m !== 'walk' && k[0] !== 't') pins.push({ id: `b${k}-${l.dep}-${l.n}`, ll: p[0], cls: 'board', html: String(V.html`<i class="${l.n === 'B' && l.m === 'metro' ? 'dk' : ''}" style="background:${c}">${l.n}</i>`), label: `Show ${l.n} on the map`, on: tapped(stepAt(l)), z: 4 }); } } };
+  const way = one => A.steps.forEach((s, i) => {
+    const on = !one || i === A.step, ride = isRide(s), [c, d] = V.lineColor(s);
+    if (s.pts.length > 1) legs.push({ pts: s.pts, color: c, dark: d, walk: !ride, on, k: i });
+    if (on) pts.push(...pointsOf(s));
+    if (ride || (one && Math.abs(i - A.step) < 2)) pins.push({ id: 'g' + i, ll: s.ll, cls: `${ride ? 'board' : 'num'} go ${one && on ? 'on' : ''}`, html: String(ride ? V.html`<i class="${s.n === 'B' && s.m === 'metro' ? 'dk' : ''}" style="background:${c}">${s.n}</i>` : V.html`<i>${i + 1}</i>`), label: `Step ${i + 1}: ${s.t}`, on: tapped(i), z: one && on ? 7 : ride ? 4 : 3 });
+  });
   const base = P[A.S.plan.base || 'stay'];
   if (A.tab === 'stay' && A.plan.stay) {
     for (const o of A.plan.stay.offices || []) pins.push({ id: 'o' + o, ll: P[o].ll, cls: 'dot', html: String(V.html`<i></i>${wide() ? V.html`<b>${P[o].n}</b>` : ''}`), label: P[o].n, z: 1 });
     const s = V.searchOf(A), as = V.areasOf(A);
     as.forEach((a, i) => { pins.push({ id: 'a' + a.n, ll: a.ll, cls: 'area' + (a.n === s.area || (!s.area && !i) ? ' on' : ''), html: String(V.html`<i>${a.sum ?? '…'}</i>`), label: `${a.n}, ${a.sum} minutes`, on: () => pickArea(a.n), z: a.n === s.area || (!s.area && !i) ? 4 : 3 }); pts.push(a.ll); });
     for (const x of V.staysOf(A)) { pins.push({ id: 'f' + x.id, ll: x.ll, cls: `flat ${x.mark || ''} ${A.state.stay === x.id ? 'on' : ''}`, html: String(V.html`<i>${x.price ? V.money(x.price, '') : '★'}</i><b>${x.name}</b>`), label: x.name, on: () => { const e = document.querySelector(`[data-mark][data-id="${x.id}"]`); size('full'); if (e) e.closest('.flat').scrollIntoView({ block: 'center' }); }, z: 5 }); pts.push(x.ll); }
+  } else if (guided) {
+    // one step stands out, the rest of the way stays visible and can be tapped
+    way(true);
+    const e = A.list[A.act], to = P[e.it ? e.it.place : e.tr.trip.to];
+    pins.push({ id: 'end', ll: to.ll, cls: 'city', html: String(V.html`<i></i><b>${to.n}</b>`), label: to.n, z: 2 });
   } else {
     const all = A.tab !== 'route';
     A.list.forEach((e, i) => {
       const on = !all && i === A.act;
-      if (e.tr) { if (e.tr.pick) add(e.tr.pick, on || (all && A.list.length === 1), 't' + i); if (on && e.tr.leg) add(e.tr.leg, on, 'l' + i); for (const k of ['from', 'to']) { const p = P[e.tr.trip[k]]; if (on || A.list.length === 1) { pins.push({ id: 'c' + e.tr.trip[k], ll: p.ll, cls: 'city' + (k === 'from' ? ' up' : ''), html: String(V.html`<i></i><b>${p.n}</b>`), z: 2 }); pts.push(p.ll); } } } else add(e.it.leg, on, 'v' + i);
+      if (on && e.it && e.it.v.guide && A.steps.length) way(false);
+      else if (e.tr) { if (e.tr.pick) add(e.tr.pick, on || (all && A.list.length === 1), 't' + i); if (on && e.tr.leg) add(e.tr.leg, on, 'l' + i); for (const k of ['from', 'to']) { const p = P[e.tr.trip[k]]; if (on || A.list.length === 1) { pins.push({ id: 'c' + e.tr.trip[k], ll: p.ll, cls: 'city' + (k === 'from' ? ' up' : ''), html: String(V.html`<i></i><b>${p.n}</b>`), z: 2 }); pts.push(p.ll); } } } else add(e.it.leg, on, 'v' + i);
     });
     if (base && stops.length) { const alone = stops.every(e => metres(P[e.it.place].ll, base.ll) > 700); pins.push({ id: 'base', ll: base.ll, cls: 'dot home', html: String(V.html`<i></i>${alone ? V.html`<b>${base.guess ? 'Start' : base.n}</b>` : ''}`), label: base.n, z: 1 }); }
     const at = {};
@@ -176,7 +209,7 @@ function draw(fit) {
   if (A.me) pins.push({ id: 'me', ll: A.me, cls: 'me', html: '<i></i>', z: 6 });
   map.legs(legs); map.pins(pins);
   if (!pts.length && A.plan.center) pts.push(A.plan.center);
-  if (fit) { const w = wide(), t = $('.top').getBoundingClientRect(); map.fit(pts, w ? { top: 156, bottom: 60, left: 520, right: 90 } : { top: t.bottom + 46, bottom: Math.min(A.h || 280, innerHeight * .56) + 66 + 62, left: 84, right: 92 }); }
+  if (fit) { const w = wide(), t = $('.top').getBoundingClientRect(); map.fit(pts, w ? { top: 156, bottom: 60, left: 520, right: 90 } : { top: t.bottom + 46, bottom: Math.min(A.h || 280, innerHeight * .56) + 66 + 62, left: 84, right: 92 }, guided ? { max: 17.2 } : {}); }
 }
 function startMap() {
   const p = A.plan;
@@ -187,7 +220,9 @@ function startMap() {
   if (p.area) setTimeout(() => map && map.keep(p.area), 6000);
   window.planMap = map;
 }
-function placed(ll) { if (!A.placing) return; const s = A.state.stays[A.placing], id = A.placing; A.placing = null; if (s) { tap({ op: 'stay', id, url: s.url, name: s.name, price: s.price, note: s.note, ll }); toast('Pin moved'); } size('peek'); }
+function placed(ll, k) {
+  if (!A.placing) { if (k != null && A.tab === 'route') show(k); return; }
+  const s = A.state.stays[A.placing], id = A.placing; A.placing = null; if (s) { tap({ op: 'stay', id, url: s.url, name: s.name, price: s.price, note: s.note, ll }); toast('Pin moved'); } size('peek'); }
 
 // ---- small things
 let tt;
@@ -293,11 +328,15 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || form.contains(b)) return;
   const d = b.dataset, has = k => k in d;
-  if (d.day) { A.day = A.groups.find(g => g.id === d.day); picked = true; A.act = 0; A.panel = ''; if (A.tab !== 'route' && A.tab !== 'delays') { A.tab = 'route'; size('peek'); } same.body = ''; refresh(true); $('#body').scrollTop = 0; const c = $('.cards'); if (c) c.scrollLeft = 0; if (A.isToday && A.up) { picked = false; refresh(true); center(); } }
-  else if (d.tab) { A.tab = d.tab; A.panel = ''; size(d.tab === 'papers' || d.tab === 'more' ? 'full' : 'peek'); $('#body').scrollTop = 0; same.body = ''; refresh(true); if (d.tab === 'delays' && A.owner && (A.state.alerts || []).some(a => a.t > (A.state.read || 0))) setTimeout(() => A.tab === 'delays' && tap({ op: 'read' }), 2500); }
+  if (has('way')) { if (d.way === '') show(null); else show(0, +d.way); }
+  else if (has('go')) show(A.step + +d.go);
+  else if (has('step')) show(+d.step);
+  else if (has('nextRide')) { visit({ do: 'leave', min: 0 }); toast('Looking up the next departures'); setTimeout(pull, 2500); setTimeout(pull, 6000); }
+  else if (d.day) { walk(null); A.day = A.groups.find(g => g.id === d.day); picked = true; A.act = 0; A.panel = ''; if (A.tab !== 'route' && A.tab !== 'delays') { A.tab = 'route'; size('peek'); } same.body = ''; refresh(true); $('#body').scrollTop = 0; const c = $('.cards'); if (c) c.scrollLeft = 0; if (A.isToday && A.up) { picked = false; refresh(true); center(); } }
+  else if (d.tab) { walk(null); A.tab = d.tab; A.panel = ''; size(d.tab === 'papers' || d.tab === 'more' ? 'full' : 'peek'); $('#body').scrollTop = 0; same.body = ''; refresh(true); if (d.tab === 'delays' && A.owner && (A.state.alerts || []).some(a => a.t > (A.state.read || 0))) setTimeout(() => A.tab === 'delays' && tap({ op: 'read' }), 2500); }
   else if (has('card')) { const i = +d.card; if (i === A.act && !wide()) { size(A.size === 'full' ? 'peek' : 'full'); if (A.size === 'peek') $('#body').scrollTop = 0; draw(true); } else choose(i); }
   else if (has('panel')) { A.panel = A.panel === d.panel ? '' : d.panel; if (b.closest('.acts')) size('full'); refresh(); const p = $('.panel'); if (p) p.scrollIntoView({ block: 'center' }); }
-  else if (d.do === 'arrive') visit({ do: 'arrive' });
+  else if (d.do === 'arrive') { if (A.step != null) show(null); visit({ do: 'arrive' }); }
   else if (d.do === 'reset') visit({ do: 'reset' });
   else if (d.wait) { visit({ do: 'wait', min: +d.wait }); told(); }
   else if (d.leave) { visit({ do: 'leave', min: +d.leave }); told(); }
@@ -341,7 +380,7 @@ document.addEventListener('click', async e => {
   else if (has('install')) { if (A.install) { A.install.prompt(); A.install = null; refresh(); } }
   else if (has('logout')) { for (const k of Object.keys(localStorage)) if (k !== 'theme') localStorage.removeItem(k); const f = document.createElement('form'); f.method = 'post'; f.action = 'logout'; document.body.append(f); f.submit(); }
   else if (d.zoom) map && map.zoom(+d.zoom);
-  else if (b.id === 'me') { try { A.me = await where(); draw(false); map.raw.easeTo({ center: A.me, zoom: Math.max(15, map.raw.getZoom()) }); } catch (x) { toast(x.message); } }
+  else if (b.id === 'me') { try { A.me = await where(); draw(false); map.raw.easeTo({ center: A.me, zoom: Math.max(15, map.raw.getZoom()) }); if (A.step != null && watching == null) watching = navigator.geolocation.watchPosition(p => { A.me = [p.coords.longitude, p.coords.latitude]; draw(false); }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 }); } catch (x) { toast(x.message); } }
   else if (b.id === 'stat') { if (A.placing) { A.placing = null; refresh(); return; } const v = V.chip(A); if (v.it) { const i = A.list.findIndex(e => e.it && e.it.id === v.it.id); if (i >= 0) return choose(i); } A.tab = 'delays'; size('peek'); same.body = ''; refresh(true); }
 });
 const told = () => { const v = V.chip(A); toast(v.c === 'bad' || v.c === 'warn' ? v.t : 'The rest of the day still fits'); };
@@ -378,7 +417,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) pull
   if (!id) { $('#body').innerHTML = A.offline ? '<p class="load">No connection yet. Try again when you have signal.</p>' : '<p class="load">There is no plan yet.</p>'; if (!A.offline && A.owner) { A.plan = { id: '', tz: 'Europe/Prague', places: {}, visits: [], title: 'Plan' }; think(); open('plan'); } return; }
   if (!A.plan || A.plan.id !== id) await openPlan(id); else { if (id !== want) await openPlan(id); await pull(); }
   refresh(true); startMap();
-  if (A.act) center();
+  resume(); if (A.act) center();
   await pushState(); if (A.tab === 'more') refresh();
   setInterval(() => { if (!document.hidden) pull(); }, 15000);
   setInterval(() => { if (!document.hidden && A.plan) tickOver(); }, 20000);

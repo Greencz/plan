@@ -1,4 +1,5 @@
 // What each screen looks like. Pure functions from the app's state (A) to HTML; nothing here changes anything.
+import { stepsOf, isRide } from './guide.js';
 import { T, hm, dur, addDays, daysBetween, dowOf, windows, isOpenDay, nextUp, verdict, choiceOf, llKey } from './engine.js';
 
 // ---- html`...` escapes everything put into it, unless it is html itself
@@ -67,12 +68,13 @@ const cost = (A, it) => (it.v.cost != null ? it.v.cost : (A.S.places[it.place].f
 const fill = (A, it, s) => s.replace('{papers}', list(sure(A, it).map(w => 'the ' + (paperOf(A, w.p).the || paperOf(A, w.p).n.toLowerCase()))) || 'the papers').replace('{maybe}', list(unsure(A, it))).replace('{cost}', money(cost(A, it), A.plan.currency)).replace('{n}', it.work.length);
 
 const reach = it => (it.call === 'mail' ? 'Email' : 'Call');
-function goLine(it) {
+function goLine(it, steps = []) {
   if (it.call) return html`<div class="go"><span class="wk">By ${it.call === 'mail' ? 'email' : 'phone'}, no trip</span></div>`;
   if (it.by) return html`<div class="go"><span class="wk">Done by: ${it.by}</span></div>`;
   if (!it.leg || it.st === 'done') return '';
   if (it.leg.here) return html`<div class="go"><span class="wk">You are already there</span></div>`;
-  return html`<div class="go">Leave ${T(it.dep)} ${badges(it.leg)} <span class="wk">${it.leg.est ? 'about ' : ''}${dur(it.arr - it.dep)}</span></div>`;
+  const g = it.v.guide && steps.length ? steps.filter(isRide) : null;   // a written guide names its own lines
+  return html`<div class="go">Leave ${T(it.dep)} ${g ? g.map(s => html`${badge(s)}${s.leg ? late(s.leg) : ''}`) : badges(it.leg)} <span class="wk">${it.leg.est ? 'about ' : ''}${dur(it.arr - it.dep)}</span></div>`;
 }
 // ---- opening hours
 const ranges = w => w.map(x => `${T(x[0])}–${T(x[2])}`).join(', ');
@@ -143,16 +145,34 @@ function nowActs(A, e) {
   const p = A.up.phase;
   return html`<div class="acts">${p === 'before' ? html`<button class="btn" data-panel="leave">Leaving later</button><button class="btn" data-do="arrive">I am there</button>` : p === 'going' ? html`<button class="btn" data-panel="leave">I missed it</button><button class="btn p" data-do="arrive">I am there</button>` : html`<button class="btn" data-panel="wait">Still waiting</button><button class="btn p" data-panel="done">Done here</button>`}</div>`;
 }
+const wayButton = (steps, i) => (steps.length ? html`<div class="acts way"><button class="btn" data-way="${i}">Show the way on the map</button></div>` : '');
+// ---- one step of a journey at a time, while the map shows it
+const mark = (s, i) => (isRide(s) ? badge(s) : html`<span class="num">${i + 1}</span>`);
+function stepTime(A, s) {
+  const l = s.leg; if (!l || !isRide(s) || (A.isToday && A.S.now && l.dep < A.S.now.min - 1)) return '';
+  return html`<p class="when">Leaves <b>${T(l.dep)}</b>, there at <b>${T(l.arr)}</b> ${late(l)}</p>`;
+}
+export function guide(A) {
+  const e = A.list[A.act], steps = stepsOf(e, A.S.places), i = Math.min(A.step, steps.length - 1), s = steps[i], last = i === steps.length - 1, it = e.it;
+  const first = steps.findIndex(isRide), ask = A.owner && A.isToday && it && first >= 0 && i <= first && !stepTime(A, steps[first]);
+  const end = last && A.owner && A.isToday && it && !it.arrived;
+  return html`<div class="guide"><div class="gh"><span>Step ${i + 1} of ${steps.length}</span><button class="btn" data-way="">Close</button></div>
+<div class="gb" aria-hidden="true">${steps.map((x, n) => html`<i class="${n < i ? 'past' : n === i ? 'on' : ''}"></i>`)}</div>
+<div aria-live="polite"><h2>${mark(s, i)}<span>${s.t}</span></h2>${s.x ? html`<p>${s.x}</p>` : ''}${stepTime(A, s)}</div>
+${ask ? html`<div class="row"><button class="btn" data-next-ride>Show the next departures</button></div>` : ''}
+<div class="gn"><button class="btn" data-go="-1" ${i ? '' : raw('disabled')}>Back</button>${end ? html`<button class="btn p" data-do="arrive">I am there</button>` : last ? html`<button class="btn p" data-way="">Finish</button>` : html`<button class="btn p" data-go="1">Next</button>`}</div></div>`;
+}
+const stepList = (A, steps) => html`<ol class="steps">${steps.map((s, i) => html`<li><button data-step="${i}" ${A.step === i ? raw('aria-current="step"') : ''}>${mark(s, i)}<span><b>${s.t}</b>${s.x ? html`<small>${s.x}</small>` : ''}</span><time>${s.leg && isRide(s) ? T(s.leg.dep) : ''}</time></button></li>`)}</ol>`;
 export function card(A, e, i) {
   const on = i === A.act;
   if (e.tr) {
     const t = e.tr, x = t.pick;
     return html`<div class="card${on ? ' on' : ''}"><button class="cb" data-card="${i}">${nowLine(A, e)}<div class="h"><span class="t ${x ? '' : 'bad'}">${x ? T(x.dep) : t.opts.length ? 'No train' : '…'}</span><h3>${t.trip.n || 'Journey'}</h3></div>
-<p>${A.S.places[t.trip.from].n} to ${A.S.places[t.trip.to].n}</p>${x ? html`<div class="go">${badge(x.legs.find(l => l.m !== 'walk') || x)}${late(x.legs.find(l => l.m !== 'walk') || {})} <span class="wk">arrives ${T(x.arr)}, ${dur(x.arr - x.dep)}</span></div>` : html`<div class="go"><span class="wk">${t.opts.length ? 'Nothing you can still reach' : 'Loading the timetable'}</span></div>`}${t.changed ? html`<div class="slack warn">You had picked ${t.want}</div>` : ''}</button></div>`;
+<p>${A.S.places[t.trip.from].n} to ${A.S.places[t.trip.to].n}</p>${x ? html`<div class="go">${badge(x.legs.find(l => l.m !== 'walk') || x)}${late(x.legs.find(l => l.m !== 'walk') || {})} <span class="wk">arrives ${T(x.arr)}, ${dur(x.arr - x.dep)}</span></div>` : html`<div class="go"><span class="wk">${t.opts.length ? 'Nothing you can still reach' : 'Loading the timetable'}</span></div>`}${t.changed ? html`<div class="slack warn">You had picked ${t.want}</div>` : ''}</button>${x && !(A.isToday && A.S.now && x.arr <= A.S.now.min) ? wayButton(stepsOf(e, A.S.places), i) : ''}</div>`;
   }
-  const it = e.it, P = A.S.places[it.place], big = it.st === 'missed' ? (it.to ? 'Moved' : 'Missed') : it.st === 'notready' ? 'Not yet' : it.call === 'mail' ? 'Email' : T(it.start);
+  const it = e.it, P = A.S.places[it.place], steps = stepsOf(e, A.S.places), big = it.st === 'missed' ? (it.to ? 'Moved' : 'Missed') : it.st === 'notready' ? 'Not yet' : it.call === 'mail' ? 'Email' : T(it.start);
   return html`<div class="card${on ? ' on' : ''}"><button class="cb" data-card="${i}">${nowLine(A, e)}<div class="h"><span class="t ${it.st === 'missed' ? 'bad' : ''}">${big}</span><h3>${P.n}</h3></div>
-<p>${A.day.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what || ''}</p>${it.st === 'missed' || it.st === 'notready' ? '' : goLine(it)}${it.st === 'done' || it.call === 'mail' ? '' : hoursLine(P, it.date)}${status(A, it)}</button>${nowActs(A, e)}</div>`;
+<p>${A.day.dates.length > 1 ? day(it.date) + '. ' : ''}${it.v.what || ''}</p>${it.st === 'missed' || it.st === 'notready' ? '' : goLine(it, steps)}${it.st === 'done' || it.call === 'mail' ? '' : hoursLine(P, it.date)}${status(A, it)}</button>${wayButton(steps, i)}${nowActs(A, e)}</div>`;
 }
 function legRows(leg) {
   return leg.legs.filter(l => l.arr - l.dep > 0 || l.m !== 'walk').map((l, i, all) => l.m === 'walk'
@@ -209,7 +229,7 @@ function stopDetail(A, it) {
   const v = it.v, P = A.S.places[it.place], done = it.st === 'done', here = A.isToday && !it.by && !it.call, t = A.state.ticks || {};
   const words = v.say && (v.say.find(s => s.papers && s.papers.length === it.work.length && s.papers.every(p => it.work.some(w => w.p === p))) || v.say.find(s => !s.papers)) || P.say;
   const papers = it.work.map(w => paperOf(A, w.p)).filter(Boolean), c = cost(A, it), io = idos(A, it), from = it.leg && it.leg.need && it.leg.need.a;
-  const collect = it.work.some(w => paperOf(A, w.p).steps[w.i].k === 'out') || it.st === 'notready';
+  const steps = stepsOf(A.list[A.act], A.S.places), collect = it.work.some(w => paperOf(A, w.p).steps[w.i].k === 'out') || it.st === 'notready';
   return html`<div class="sec"><h2>${it.call ? `${reach(it)}: ${P.n}` : P.n}</h2><p>${it.call ? it.v.what || '' : P.a || ''}</p>${P.note ? html`<p class="tip">${P.note}</p>` : ''}
 ${panel(A, it)}
 ${A.owner && !A.panel ? html`<div class="row">${it.call && !done ? contact(it, P) : ''}${done ? html`<button class="btn" data-do="reset">Not done after all</button>` : html`${it.st === 'missed' || it.st === 'notready' ? '' : html`<button class="btn ${it.confirm ? 'p' : ''}" data-panel="done">Done</button>`}${here && it.st !== 'missed' ? html`<button class="btn" data-panel="wait">Still waiting</button>` : ''}${collect ? html`<button class="btn" data-panel="notready">Not ready yet</button>` : ''}<button class="btn" data-panel="move">Another day</button>`}${it.to ? html`<button class="btn" data-keep="${it.id}" data-date="${it.date}">Keep it on ${day(it.date)}</button>` : ''}${it.st === 'missed' ? (v.offer || []).map(d => html`<button class="btn p" data-move="${d}">Go on ${day(d)}</button>`) : ''}</div>` : ''}
@@ -217,7 +237,7 @@ ${it.st === 'missed' && v.miss ? html`<p class="tip">${v.miss}</p>` : ''}
 ${v.do && v.do.length ? html`<h3>To do</h3>${v.do.map((d, i) => (d.includes('{maybe}') && !unsure(A, it).length ? '' : check(`${v.id}-${i}`, fill(A, it, d), t[`${v.id}-${i}`], !A.owner)))}` : ''}
 ${done || it.call === 'mail' ? '' : hoursOf(A, it)}
 ${it.call === 'mail' ? html`<h3>The email</h3><div class="say mail"><b>${v.subject || ''}</b><p lang="${words.cs ? 'cs' : 'en'}">${words.cs || words.en}</p></div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button></div>${words.cs && words.en ? html`<h3>In English</h3><p class="pre">${words.en}</p>` : ''}` : words && (words.cs || words.en) && !it.by ? html`<h3>Say this</h3><div class="say">${words.cs ? html`<q lang="cs">${words.cs}</q><small>${words.en}</small>` : html`<q lang="en">${words.en}</q><small>They answer in English.</small>`}</div><div class="row"><button class="btn" data-copy="${words.cs || words.en}">Copy</button>${words.cs ? html`<button class="btn" data-speak="${words.cs}">Hear it</button>` : ''}</div>` : ''}
-${it.leg && !done ? html`<h3>How to get there</h3>${it.via ? html`<p>You have time to go back to your place first.</p>` : ''}${it.leg.legs.length ? html`<ol class="legs">${legRows(it.leg)}</ol>` : html`<p>${it.leg.here ? 'You are already at this address.' : `About ${dur(it.arr - it.dep)}. The exact connection is loading.`}</p>`}<div class="row">${io ? link(io, 'Open in IDOS') : ''}${from ? link(gmaps(from, P.ll), 'Google Maps') : ''}${here && A.owner ? html`<button class="btn" data-here="${it.id}">From where I am</button>` : ''}</div>` : ''}
+${it.leg && !done ? html`<h3>How to get there</h3>${it.via ? html`<p>You have time to go back to your place first.</p>` : ''}${steps.length ? stepList(A, steps) : html`<p>${it.leg.here ? 'You are already at this address.' : `About ${dur(it.arr - it.dep)}. The exact connection is loading.`}</p>`}<div class="row">${io ? link(io, 'Open in IDOS') : ''}${from ? link(gmaps(from, P.ll), 'Google Maps') : ''}${here && A.owner ? html`<button class="btn" data-here="${it.id}">From where I am</button>` : ''}</div>` : ''}
 ${c ? html`<h3>Cost</h3><p>${money(c, A.plan.currency)}</p>` : ''}
 ${papers.length ? html`<h3>Papers to bring</h3><div class="tags">${papers.map(p => html`<button class="tag" data-iso="${p.id}" style="--c:${p.color}">${p.n}</button>`)}</div>` : ''}
 ${v.miss && it.st !== 'missed' && !done ? html`<h3>If it goes wrong</h3><p>${v.miss}</p>` : ''}
@@ -239,6 +259,7 @@ function deciding(A, q) {
 }
 const decided = A => optionsOf(A).filter(o => !isOpen(A, o) && onDay(A, o)).map(o => html`<div class="after"><p>${o.q} You decided: <b>${o.choices.find(c => c.id === choiceOf(A.plan, A.state, o.id)).n}</b>.</p>${A.owner ? html`<button class="btn" data-opt="${o.id}" data-v="">Show ${o.choices.length === 2 ? 'both' : 'all'} again</button>` : ''}</div>`);
 export function routeView(A) {
+  if (A.step != null) return html`${guide(A)}<div class="sec"><h3>All steps</h3>${stepList(A, stepsOf(A.list[A.act], A.S.places))}</div>`;
   const q = optionsOf(A).find(o => isOpen(A, o) && onDay(A, o)), under = depends(A, q);
   return html`${q ? chooser(A, q, under) : under.length ? html`<div class="either">${under}</div>` : ''}<div class="cards">${A.list.map((e, i) => card(A, e, i))}</div>${q ? deciding(A, q) : ''}${decided(A)}${detail(A)}`;
 }

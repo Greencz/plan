@@ -54,11 +54,18 @@ export function createMap(el, { center, zoom = 12.5, dark = false, onTap = () =>
   } catch (e) { onFail(e); return null; }
   m.touchZoomRotate.disableRotation(); m.keyboard.disableRotation?.();
   let legs = [], ready = false, last = null;
-  const data = () => ({ type: 'FeatureCollection', features: legs.map(l => ({ type: 'Feature', properties: { c: l.color, d: l.dark || l.color, walk: l.walk ? 1 : 0, on: l.on ? 1 : 0 }, geometry: { type: 'LineString', coordinates: l.pts } })) });
+  const data = () => ({ type: 'FeatureCollection', features: legs.map(l => ({ type: 'Feature', properties: { c: l.color, d: l.dark || l.color, walk: l.walk ? 1 : 0, on: l.on ? 1 : 0, k: l.k ?? -1 }, geometry: { type: 'LineString', coordinates: l.pts } })) });
   const paint = () => { const s = m.getSource('legs'); if (s) s.setData(data()); };
   m.on('style.load', () => { ready = true; paint(); });
   m.on('error', e => { if (!ready && e && e.error && /WebGL/i.test(e.error.message || '')) onFail(e.error); });
-  m.on('click', e => onTap([e.lngLat.lng, e.lngLat.lat]));
+  m.on('click', e => onTap([e.lngLat.lng, e.lngLat.lat], hit(e.point)));
+  if (matchMedia('(hover: hover)').matches) m.on('mousemove', e => { m.getCanvas().style.cursor = hit(e.point) == null ? '' : 'pointer'; });
+  /* The step under a finger: the nearest wide enough try wins, so a thin line is still easy to hit. */
+  function hit({ x, y }) {
+    if (!ready) return null;
+    for (const r of [4, 10, 18]) { const f = m.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['walk', 'ride'] }).find(f => f.properties.k >= 0); if (f) return f.properties.k; }
+    return null;
+  }
   const pins = new Map();
   const api = {
     raw: m,
